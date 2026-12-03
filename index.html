@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>ARC AI Platform Workshop</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0">
+  <link rel="stylesheet" href="//cdn.jsdelivr.net/npm/docsify-themeable@0/dist/css/theme-simple.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;700&family=Red+Hat+Mono&display=swap">
+  <style>
+    :root {
+      --theme-color: #ee0000; --link-color: #ee0000; --base-color: #151515;
+      --base-font-family: "Red Hat Text", Arial, sans-serif;
+      --heading-font-family: "Red Hat Display", Arial, sans-serif;
+      --code-font-family: "Red Hat Mono", "Courier New", monospace;
+      --heading-color: #151515; --code-theme-background: #f5f5f5;
+      --notice-font-style: normal;
+    }
+    .markdown-section h1 { font-weight: 700; }
+    .markdown-section h2 { font-weight: 700; border-bottom: 2px solid #151515; padding-bottom: 4px; }
+    .markdown-section table th { background: #151515; color: #fff; }
+    .markdown-section blockquote, .markdown-section p.tip, .markdown-section p.warn { background: #f5f5f5; border-left: 4px solid #ee0000; }
+    .markdown-section pre, .markdown-section pre > code { white-space: pre-wrap !important; overflow-wrap: break-word !important; }
+    .markdown-section img { border: 3px solid #ccc; border-radius: 4px; padding: 4px; }
+    .settings { position: fixed; top: 8px; right: 16px; z-index: 50; background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 6px 10px; font-size: 13px; }
+    .settings input { width: 260px; font-size: 13px; }
+    .settings button { background: #ee0000; color: #fff; border: 0; border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <!-- Attendees enter their cluster domain once; every <CLUSTER_DOMAIN> in the labs is replaced with it. -->
+  <div class="settings">
+    <label for="cdomain">Cluster domain</label>
+    <input type="text" id="cdomain" placeholder="apps.cluster-xxxx.example.com">
+    <button onclick="saveDomain()">Save</button>
+  </div>
+  <div id="app"></div>
+  <script>
+    function saveDomain() {
+      try { localStorage.setItem('arc-cluster-domain', document.getElementById('cdomain').value.trim()); } catch (e) {}
+      location.reload();
+    }
+    var savedDomain = '';
+    try { savedDomain = localStorage.getItem('arc-cluster-domain') || ''; } catch (e) {}
+    document.getElementById('cdomain').value = savedDomain;
+    window.$docsify = {
+      name: 'ARC AI Platform Workshop',
+      repo: '',
+      loadSidebar: true,
+      subMaxLevel: 2,
+      auto2top: true,
+      search: 'auto',
+      copyCode: { buttonText: 'Copy', successText: 'Copied' },
+      plugins: [
+        function (hook) {
+          hook.beforeEach(function (content) {
+            return savedDomain ? content.split('<CLUSTER_DOMAIN>').join(savedDomain) : content;
+          });
+        }
+      ]
+    };
+  </script>
+  <script src="//cdn.jsdelivr.net/npm/docsify@4"></script>
+  <script src="//cdn.jsdelivr.net/npm/docsify/lib/plugins/search.min.js"></script>
+  <script src="//cdn.jsdelivr.net/npm/docsify-copy-code@2"></script>
+  <script src="//cdn.jsdelivr.net/npm/prismjs@1/components/prism-bash.min.js"></script>
+  <script src="//cdn.jsdelivr.net/npm/prismjs@1/components/prism-yaml.min.js"></script>
+  <script src="//cdn.jsdelivr.net/npm/prismjs@1/components/prism-python.min.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+# Drill 3: "Climate's GPU render job is stuck" (arc-climate)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: climate-render
+  namespace: arc-climate
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: render
+        image: nvcr.io/nvidia/cuda:12.4.1-base-ubi9
+        command: ["sh", "-c", "nvidia-smi; sleep 120"]
+        resources:
+          requests: {cpu: "1", memory: 1Gi, nvidia.com/gpu: 1}
+          limits:   {cpu: "1", memory: 1Gi, nvidia.com/gpu: 1}

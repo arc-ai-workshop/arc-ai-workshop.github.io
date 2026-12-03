@@ -1,0 +1,24 @@
+# Drill 2: "The JobCast canary will not load" (arc-ops)
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: jobcast-canary
+  namespace: arc-ops
+  labels:
+    kueue.x-k8s.io/queue-name: interactive
+  annotations:
+    serving.kserve.io/deploymentMode: RawDeployment
+    security.opendatahub.io/enable-auth: "false"
+spec:
+  predictor:
+    model:
+      modelFormat:
+        name: onnx
+        version: "1"
+      runtime: jobcast
+      storage:
+        key: jobcast-s3
+        path: jobcast-v9
+      resources:
+        requests: {cpu: "1", memory: 2Gi}
+        limits:   {cpu: "2", memory: 4Gi}
