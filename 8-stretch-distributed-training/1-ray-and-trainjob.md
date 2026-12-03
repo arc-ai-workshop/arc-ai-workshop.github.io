@@ -271,4 +271,4 @@ Two nodes with one GPU each. Climate's queue owns 1 GPU and may borrow 1, so thi
 - Why does gang admission matter for distributed training on shared GPUs?
 - When would Climate choose Ray over a `TrainJob`?
 
-**Congratulations!** 🎉 Climate can train across GPUs on the platform, within its fair share. One stretch module left: their Slurm jobs.
+**Congratulations!** 🎉 Climate can train across GPUs on the platform, within its fair share. Their existing Slurm jobs already have a path too: you ran them with Slinky in Lab 9.1 on Day 1.

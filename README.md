@@ -10,10 +10,10 @@ You will build that platform from an empty OpenShift cluster to a working, monit
 
 | Day | Theme | You will |
 | --- | --- | --- |
-| 1 | Platform foundations and GPUs | Install OpenShift AI 3.5, enable NVIDIA GPUs, share them with time-slicing, and publish hardware profiles |
+| 1 | Platform foundations, GPUs and Slurm | Install OpenShift AI 3.5, enable NVIDIA GPUs, share them with time-slicing, publish hardware profiles, and run Borealis-style Slurm jobs on OpenShift with Slinky |
 | 2 | Tenants and the data science lifecycle | Onboard research teams with isolation and fair-share GPU quotas, then build and automate the *JobCast* model |
 | 3 | Serve, watch, tune | Register and serve *JobCast*, serve the *Stella* LLM on GPUs, monitor drift, troubleshoot, benchmark and tune |
-| Stretch | HPC meets AI | Run distributed training with Kueue, and run Slurm jobs on OpenShift with the Slinky operator |
+| Stretch | HPC meets AI | Run distributed training with Kueue (take-home, or if your group finishes early) |
 
 ## 🧑‍🔬 Meet the tenants
 
@@ -41,7 +41,8 @@ By the end of the workshop you will be able to:
 ## 🧭 How the labs work
 
 - Each module starts with a short slide session, then hands-on labs. Roughly **70% of the time is hands-on**.
-- Every attendee (or pair) has a **dedicated OpenShift cluster with cluster-admin rights** and at least one NVIDIA GPU node. Your instructor gives you the console URL and credentials.
+- You work in a **hands-on group** of three or four. Each group has a **dedicated OpenShift cluster with cluster-admin rights** and NVIDIA GPUs. Your instructor sends the console URL and credentials to your group's contact person.
+- One person in the group drives and shares their screen while the others follow and help. Swap drivers at every module so everyone gets hands on the keyboard.
 - Enter your cluster domain in the box at the top right of this page. Every `<CLUSTER_DOMAIN>` in the labs is then replaced with your value, so commands and links work as written.
 - Run `oc` commands from the **OpenShift web terminal**: click the `>_` icon at the top right of the console. Your instructors install it before the workshop, so you need nothing but a browser. If you prefer, any terminal with the `oc` CLI logged in to your cluster works too.
 - **No `>_` icon, or the terminal will not connect?** Once OpenShift AI is installed (after Lab 1.1), you can use a terminal inside an OpenShift AI workbench instead: create a workbench with the **Code Server | Data Science | CPU | Python 3.12** image in any project, open it, choose **Terminal** → **New Terminal**, and run `oc login -u <your-user> --server=<API URL>`. It has `oc` and `kubectl` built in. Ask your instructor for the API URL.

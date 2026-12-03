@@ -155,4 +155,4 @@ If you deployed `stella-llm-d` in Lab 5.2 on two physical GPUs, run the same Gui
 - TTFT rose sharply at 8 users but ITL barely changed. What does that tell you?
 - Which vLLM metric would you alert on to catch Stella saturating before users complain?
 
-**Congratulations!** 🎉 You measured, tuned and made a sizing recommendation with numbers behind it. That completes the core workshop. If time allows, continue with the stretch modules.
+**Congratulations!** 🎉 You measured, tuned and made a sizing recommendation with numbers behind it. That completes the core workshop. If time allows, continue with the stretch module on distributed training.

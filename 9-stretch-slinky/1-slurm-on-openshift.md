@@ -198,4 +198,4 @@ helm uninstall slurm-operator slurm-operator-crds -n slinky 2>/dev/null; oc dele
 - What does one NodeSet replica represent in Slurm, and in OpenShift?
 - Why does ARC keep Slurm in its own namespace?
 
-**Congratulations!** 🎉 Borealis-style batch jobs ran on OpenShift next to the AI platform. You have completed every module of the ARC AI Platform Workshop.
+**Congratulations!** 🎉 Borealis-style batch jobs ran on OpenShift next to the AI platform. That wraps up Day 1: ARC has a platform, GPUs, self-service profiles and a first look at Slurm next to it. Tomorrow the tenants move in, and you will meet Kueue, the supported way to share GPUs between them.

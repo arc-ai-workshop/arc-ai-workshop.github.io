@@ -172,4 +172,4 @@ A hardware profile bundles resource identifiers (CPU, memory, GPU) with default,
 - Why does ARC make the CPU profile the default rather than the GPU one?
 - What would happen to the workbench if you removed the toleration from the profile but kept the taint on the node?
 
-**Congratulations!** 🎉 That wraps up Day 1. ARC has a platform, GPUs, sharing and self-service profiles. Tomorrow the tenants move in.
+**Congratulations!** 🎉 ARC has a platform, GPUs, sharing and self-service profiles. One more lab today: the Climate group's Slurm jobs, in [Module 9: Slurm on OpenShift with Slinky](9-stretch-slinky/README.md).
