@@ -72,6 +72,13 @@ You should see the operator running and CRDs such as `controllers.slinky.slurm.n
       --from-literal=slurm.key="$(openssl rand -base64 32)"
     oc create secret generic slurm-auth-jwths256 -n slurm \
       --from-literal=jwt_hs256.key="$(openssl rand -base64 32)"
+    oc label secret slurm-auth-slurm -n slurm app.kubernetes.io/managed-by=Helm
+    oc label secret slurm-auth-slurm -n slurm meta.helm.sh/release-name="slurm"
+    oc label secret slurm-auth-slurm -n slurm meta.helm.sh/release-namespace="slurm"
+    oc annotate secret slurm-auth-slurm -n slurm meta.helm.sh/release-name="slurm"
+    oc annotate secret slurm-auth-slurm -n slurm meta.helm.sh/release-namespace="slurm"
+
+    oc adm policy add-scc-to-user privileged -z default -n slurm
     ```
 
 ## 🏗️ Deploy the Slurm cluster
@@ -85,6 +92,10 @@ cat > /tmp/slurm-values.yaml << 'EOF'
 nodesets:
   slinky:
     replicas: 2
+    partition:
+      enabled: true
+      configMap:
+        Default: "YES"
 EOF
 helm install slurm oci://ghcr.io/slinkyproject/charts/slurm --namespace slurm -f /tmp/slurm-values.yaml
 ```

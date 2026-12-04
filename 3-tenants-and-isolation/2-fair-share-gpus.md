@@ -64,14 +64,14 @@ Workbenches are not suspendable, so OpenShift AI requires them to use a queue ba
 3. The DSC already has `kueue: Unmanaged`, so OpenShift AI now detects the operator and creates a default `Kueue` resource if none exists. Check it:
 
     ```bash
-    oc get kueue
-    oc get kueue cluster -o yaml | grep -A12 'integrations:'
+    oc get kueues.kueue.openshift.io
+    oc get kueues.kueue.openshift.io cluster -o yaml | grep -A12 'integrations:'
     ```
 
 4. Make sure the integrations ARC needs are enabled: batch jobs, Ray, Kubeflow Trainer jobs, workbenches and pods. If `BatchJob` or `RayCluster` is missing from `frameworks`, add it:
 
     ```bash
-    oc patch kueue cluster --type merge -p '{"spec":{"config":{"integrations":{"frameworks":["BatchJob","Pod","RayJob","RayCluster","JobSet","PyTorchJob","TrainJob"]}}}}'
+    oc patch kueues.kueue.openshift.io cluster --type merge -p '{"spec":{"config":{"integrations":{"frameworks":["BatchJob","Pod","RayJob","RayCluster","JobSet","PyTorchJob","TrainJob"]}}}}'
     ```
 
 ?> The exact list of framework names supported depends on the Kueue operator version. `oc explain kueue.spec.config.integrations.frameworks` shows the allowed values on your cluster.
