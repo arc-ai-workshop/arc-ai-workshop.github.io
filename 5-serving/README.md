@@ -11,7 +11,7 @@ Two tenants are ready to go live. ARC Operations wants JobCast behind an API the
    ┌──────────────────────────────────────┬───────────────────────────────────────┐
    │ Predictive: JobCast (arc-ops)        │ Generative: Stella (arc-astro)        │
    │ ONNX in S3 → model registry          │ ModelCar OCI image (Llama 3.1 8B FP8) │
-   │ OpenVINO Model Server, CPU           │ vLLM (Red Hat AI Inference Server),   │
+   │ MLServer (ONNX Runtime), CPU         │ vLLM (Red Hat AI Inference Server),   │
    │ InferenceService, RawDeployment      │ GPU via hardware profile and Kueue    │
    │ KServe v2 REST protocol              │ OpenAI-compatible API                 │
    │                                      │ Scale out: llm-d (LLMInferenceService)│
@@ -23,7 +23,7 @@ Two tenants are ready to go live. ARC Operations wants JobCast behind an API the
 ## 🎯 Learning Outcomes
 
 - Create a model registry, control access to it and register a model version
-- Deploy a registered model with OpenVINO Model Server and call it over the KServe v2 protocol
+- Deploy a registered model with MLServer and call it over the KServe v2 protocol
 - Serve an LLM with vLLM on a GPU through a hardware profile and Kueue
 - Call an OpenAI-compatible endpoint and read vLLM's metrics
 - Explain when to move from a single vLLM instance to llm-d distributed inference
@@ -31,7 +31,7 @@ Two tenants are ready to go live. ARC Operations wants JobCast behind an API the
 ## 🧰 Tools used in this module
 
 - OpenShift AI model registry
-- KServe with OpenVINO Model Server and vLLM runtimes
+- KServe with MLServer and vLLM runtimes
 - Red Hat AI Inference Server (vLLM) and ModelCar images
 - llm-d (optional)
 

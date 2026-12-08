@@ -209,7 +209,7 @@ ARC cannot share real user job logs in a workshop, so you generate a realistic s
 
 ## 📦 Export to ONNX and save to S3
 
-ARC serves JobCast with OpenVINO Model Server, which loads ONNX models. OpenVINO expects a numbered version folder: `jobcast/1/model.onnx`.
+ARC serves JobCast with MLServer, which loads ONNX models. Each version goes into its own numbered folder: `jobcast/1/model.onnx`.
 
 1. Install the converter in the workbench:
 

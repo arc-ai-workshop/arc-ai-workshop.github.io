@@ -188,7 +188,7 @@ The GPU operator deploys everything a GPU node needs as containers: the driver, 
 7. Run `nvidia-smi` inside the driver pod to see the hardware the way a sysadmin would:
 
     ```bash
-    DRIVER_POD=$(oc get pods -n nvidia-gpu-operator -l app=nvidia-driver-daemonset -o jsonpath='{.items[0].metadata.name}')
+    DRIVER_POD=$(oc get pods -n nvidia-gpu-operator -l app.kubernetes.io/component=nvidia-driver -o jsonpath='{.items[0].metadata.name}')
     oc exec -n nvidia-gpu-operator $DRIVER_POD -c nvidia-driver-ctr -- nvidia-smi
     ```
 
@@ -237,10 +237,10 @@ The DCGM exporter already publishes GPU metrics to cluster monitoring. Add NVIDI
 3. Go to **Observe** → **Metrics** and query GPU utilisation directly:
 
     ```text
-    DCGM_FI_DEV_GPU_UTIL
+    DCGM_FI_DEV_GPU_UTIL_RATIO
     ```
 
-    Try `DCGM_FI_DEV_FB_USED` (framebuffer memory in use) and `DCGM_FI_DEV_POWER_USAGE` too.
+    The value runs from 0 to 1. Try `DCGM_FI_DEV_FB_USED_BYTES` (GPU memory in use) and `DCGM_FI_DEV_BOARD_POWER_WATTS` too.
 
 ?> OpenShift AI 3.5 adds an **Infrastructure** page to the dashboard that shows accelerator health, utilisation and Kueue cohort usage from these same DCGM metrics. It needs Kueue, so you will open it in Module 3.
 

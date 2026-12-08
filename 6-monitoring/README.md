@@ -7,7 +7,7 @@ A model that was accurate at training time can quietly go wrong in production wh
 ## 🖼️ Big Picture
 
 ```text
-  Slurm submit filter ──▶ JobCast (OpenVINO, RawDeployment) ──▶ prediction
+  Slurm submit filter ──▶ JobCast (MLServer, RawDeployment) ──▶ prediction
                                 │ KServe logger (every request and response)
                                 ▼
                         TrustyAI service (arc-ops)

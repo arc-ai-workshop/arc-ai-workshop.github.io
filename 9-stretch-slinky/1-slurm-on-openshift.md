@@ -29,18 +29,20 @@ You can use the software catalog or Helm. Pick one.
 **Option A: Software catalog**
 
 1. Go to **Ecosystem** → **Software Catalog** and search for **Slurm Operator** (provider: Red Hat HPC community).
-2. Install it into a new namespace `slinky` (**A specific namespace on the cluster**), channel `stable`, approval **Automatic**.
+2. Install it with the defaults: channel `release-1.0`, **All namespaces on the cluster** (the operator runs in `openshift-operators`; it does not support a single namespace), approval **Automatic**.
+
+!> The catalog ships operator 1.0.x. This lab was tested with 1.3.0 from Helm (Option B), and the `oversubscribeNode` setting used below does not exist in 1.0.x. Prefer Option B.
 
 **Option B: Helm**
 
 ```bash
 helm install slurm-operator-crds oci://ghcr.io/slinkyproject/charts/slurm-operator-crds \
-  --namespace slinky --create-namespace
+  --version 1.3.0 --namespace slinky --create-namespace
 helm install slurm-operator oci://ghcr.io/slinkyproject/charts/slurm-operator \
-  --namespace slinky --wait
+  --version 1.3.0 --namespace slinky --wait
 ```
 
-Verify either way:
+Verify either way (with Option A, look in `openshift-operators` instead of `slinky`):
 
 ```bash
 oc get pods -n slinky
@@ -92,12 +94,15 @@ cat > /tmp/slurm-values.yaml << 'EOF'
 nodesets:
   slinky:
     replicas: 2
+    # Let several slurmd pods share one OpenShift node. Without it, each node takes only one
+    # slurmd pod, and scaling to 4 below needs 4 schedulable non-GPU workers.
+    oversubscribeNode: true
     partition:
       enabled: true
       configMap:
         Default: "YES"
 EOF
-helm install slurm oci://ghcr.io/slinkyproject/charts/slurm --namespace slurm -f /tmp/slurm-values.yaml
+helm install slurm oci://ghcr.io/slinkyproject/charts/slurm --version 1.3.0 --namespace slurm -f /tmp/slurm-values.yaml
 ```
 
 ?> Chart keys change between Slinky releases. If the install fails on a values key, run `helm show values oci://ghcr.io/slinkyproject/charts/slurm | less`, find the NodeSet section, and adjust. You can also install with no values file and scale afterwards.
@@ -154,13 +159,13 @@ helm install slurm oci://ghcr.io/slinkyproject/charts/slurm --namespace slurm -f
 4. Look at a job in detail:
 
     ```bash
-    oc exec -n slurm slurm-controller-0 -c slurmctld -- scontrol show job $(oc exec -n slurm slurm-controller-0 -c slurmctld -- squeue -h -o %i | head -1)
+    oc exec -n slurm slurm-controller-0 -c slurmctld -- scontrol show job $(oc exec -n slurm slurm-controller-0 -c slurmctld -- squeue -h -o %A | head -1)
     ```
 
 5. Job output lands on the worker that ran the job. Read one:
 
     ```bash
-    for p in $(oc get pods -n slurm -o name | grep -v controller); do
+    for p in $(oc get pods -n slurm -o name | grep worker); do
       echo "== $p"; oc exec -n slurm $p -- sh -c 'cat /tmp/*.out 2>/dev/null' ; done
     ```
 
@@ -200,6 +205,7 @@ Talk these through with your group and your instructor:
 ```bash
 helm uninstall slurm -n slurm
 oc delete project slurm
+oc adm policy remove-scc-from-group anyuid system:serviceaccounts:slurm
 # Remove the operator only if you are done with Slinky:
 helm uninstall slurm-operator slurm-operator-crds -n slinky 2>/dev/null; oc delete project slinky
 ```

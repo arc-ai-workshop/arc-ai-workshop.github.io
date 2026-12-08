@@ -16,7 +16,7 @@ Before researchers arrive, the platform team needs to know where everything live
 
 3. Open **Settings** → **Hardware profiles**. You see a `default-profile` with CPU and memory only. In Module 2 you will add GPU profiles.
 
-4. Open **Settings** → **Serving runtimes**. Note the out-of-the-box runtimes such as vLLM and OpenVINO Model Server. You will use both on Day 3.
+4. Open **Settings** → **Serving runtimes**. Note the out-of-the-box runtimes such as vLLM and MLServer. You will use both on Day 3.
 
 ## 🗂️ Map components to namespaces
 

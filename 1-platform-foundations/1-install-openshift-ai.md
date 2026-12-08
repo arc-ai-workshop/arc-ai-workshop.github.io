@@ -137,7 +137,7 @@ ARC needs most of the platform over the three days. Rather than switching compon
 
 !> The exact list of component names can change between minor releases. If the console rejects a field, run `oc explain datasciencecluster.spec.components` and remove or rename that entry.
 
-4. Watch the phase move from `Progressing` to `Ready`:
+4. Watch the phase. It stays `Not Ready` for now, because two components wait for operators you install later (see the note below):
 
     ```bash
     oc get datasciencecluster default-dsc -o jsonpath='{.status.phase}{"\n"}'
@@ -149,7 +149,7 @@ ARC needs most of the platform over the three days. Rather than switching compon
     oc get datasciencecluster default-dsc -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}'
     ```
 
-?> `kueue` may report that the Red Hat build of Kueue operator is not installed yet. That is expected until Module 3.
+?> Two components report `PreConditionFailed` for now, and keep the cluster `Not Ready`: `kueue` (the Red Hat build of Kueue operator is not installed yet, Module 3) and `trainer` (the JobSet operator is not installed yet, stretch Module 8). Every other component should be `True` or `Removed`. The `KserveLLMInferenceService…Dependencies` conditions may also be `False` (Connectivity Link, LeaderWorkerSet): they cover optional llm-d features and do not affect `KserveReady`.
 
 ## 🔍 Verify the deployment
 

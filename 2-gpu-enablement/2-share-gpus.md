@@ -50,7 +50,7 @@ ARC has more researchers than GPUs. Most notebooks and small inference services 
 
     ```bash
     oc patch clusterpolicy gpu-cluster-policy -n nvidia-gpu-operator --type json \
-      --patch '[{"op": "replace", "path": "/spec/gfd/enable", "value": true}]'
+      --patch '[{"op": "replace", "path": "/spec/gfd/enabled", "value": true}]'
     oc patch clusterpolicy gpu-cluster-policy -n nvidia-gpu-operator --type merge \
       -p '{"spec": {"devicePlugin": {"config": {"name": "device-plugin-config"}}}}'
     ```
@@ -61,7 +61,7 @@ ARC has more researchers than GPUs. Most notebooks and small inference services 
     oc label --overwrite node $GPU_NODE nvidia.com/device-plugin.config=${GPU_PRODUCT}
     ```
 
-5. Wait for the device plugin to restart, then check capacity. A node with one GPU now reports `4`:
+5. Wait for the device plugin to restart, then check capacity. Each physical GPU now counts as `4`, so a node with four GPUs reports `16`:
 
     ```bash
     oc get pods -n nvidia-gpu-operator -l app=nvidia-device-plugin-daemonset -w
@@ -75,18 +75,21 @@ ARC has more researchers than GPUs. Most notebooks and small inference services 
     oc get node $GPU_NODE -o jsonpath='{.metadata.labels.nvidia\.com/gpu\.replicas}{"\n"}'
     ```
 
-## 🧪 Prove it: four pods, one GPU
+## 🧪 Prove it: four pods per GPU
 
-1. Start four pods that each request one GPU and keep it busy:
+1. Start one pod per logical GPU. Each requests one GPU and keeps it busy:
 
     ```bash
-    for i in 1 2 3 4; do
+    export TOTAL=$(oc get node $GPU_NODE -o jsonpath='{.status.capacity.nvidia\.com/gpu}')
+    for i in $(seq 1 $TOTAL); do
     cat << EOF | oc apply -f-
     apiVersion: v1
     kind: Pod
     metadata:
       name: shared-gpu-$i
       namespace: default
+      labels:
+        app: shared-gpu
     spec:
       restartPolicy: Never
       containers:
@@ -100,30 +103,30 @@ ARC has more researchers than GPUs. Most notebooks and small inference services 
     done
     ```
 
-2. All four should be `Running` on the same node:
+2. All of them should be `Running` on the same node:
 
     ```bash
-    oc get pods -n default -o wide | grep shared-gpu
+    oc get pods -n default -l app=shared-gpu -o wide
     ```
 
-3. Each pod sees the same physical GPU UUID:
+3. Count how many pods see each physical GPU. Every GPU UUID appears four times:
 
     ```bash
-    for i in 1 2 3 4; do oc logs shared-gpu-$i -n default; done
+    for i in $(seq 1 $TOTAL); do oc logs shared-gpu-$i -n default; done | sort | uniq -c
     ```
 
-4. Try a fifth pod. It stays `Pending` with `Insufficient nvidia.com/gpu` because the four logical GPUs are taken:
+4. Try one more pod. It stays `Pending` with `Insufficient nvidia.com/gpu` because all logical GPUs are taken:
 
     ```bash
-    oc run shared-gpu-5 -n default --image=nvcr.io/nvidia/cuda:12.4.1-base-ubi9 --restart=Never \
+    oc run shared-gpu-extra -n default --labels=app=shared-gpu --image=nvcr.io/nvidia/cuda:12.4.1-base-ubi9 --restart=Never \
       --overrides='{"spec":{"containers":[{"name":"c","image":"nvcr.io/nvidia/cuda:12.4.1-base-ubi9","command":["sleep","600"],"resources":{"limits":{"nvidia.com/gpu":1}}}]}}'
-    oc describe pod shared-gpu-5 -n default | tail -5
+    oc describe pod shared-gpu-extra -n default | tail -5
     ```
 
 5. Clean up:
 
     ```bash
-    oc delete pod -n default shared-gpu-1 shared-gpu-2 shared-gpu-3 shared-gpu-4 shared-gpu-5
+    oc delete pod -n default -l app=shared-gpu
     ```
 
 ## 🧩 Optional: MIG on A100 and H100 nodes
