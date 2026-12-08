@@ -75,9 +75,11 @@ In the form use host `registry-db.rhoai-model-registries.svc.cluster.local`, por
 3. Wait for the registry to show **Available**:
 
     ```bash
-    oc get modelregistries -n rhoai-model-registries
+    oc get modelregistries.modelregistry.opendatahub.io -n rhoai-model-registries
     oc get pods -n rhoai-model-registries
     ```
+
+    ?> Use the full resource name. A plain `oc get modelregistries` returns the cluster-wide platform component (`default-modelregistry`), not your registry.
 
 4. Grant access: open the registry's **Manage permissions** and add the group `arc-users` (or only `team-ops`, if ARC wants per-team registries). Users outside the listed groups cannot see the registry.
 
@@ -89,9 +91,9 @@ In the form use host `registry-db.rhoai-model-registries.svc.cluster.local`, por
     - **Version name:** `2`
     - **Version description:** Trained by the `jobcast-v2` pipeline run
     - **Source model format:** `onnx`, **version** `1`
-    - **Model location:** **Object storage**, autofill from the `jobcast-s3` connection, **Path:** `jobcast`
+    - **Model location:** **Object storage**, autofill from the `jobcast-s3` connection, **Path:** `jobcast/2`
 
-?> The path is the `jobcast` folder, not the `.onnx` file. OpenVINO Model Server looks inside it for numbered version folders (`1`, `2`) and serves the highest number by default.
+?> The path is the version folder (`jobcast/2`), not the `.onnx` file. The serving runtime loads the model file it finds in that folder.
 
 2. Open the registered version and add properties ARC wants to track: `roc_auc` with the value from the pipeline run's metrics, `pipeline_run` = `jobcast-v2`, `owner` = `arc-ops`.
 
@@ -99,26 +101,34 @@ In the form use host `registry-db.rhoai-model-registries.svc.cluster.local`, por
 
 1. On the registered version, click **Deploy** and choose the project **ARC Ops research**. Fill in:
     - **Model deployment name:** `jobcast`
-    - **Serving runtime:** *OpenVINO Model Server*
+    - **Serving runtime:** *MLServer ServingRuntime for KServe*
     - **Model framework:** `onnx - 1`
     - **Number of replicas:** `1`
     - **Hardware profile:** *ARC CPU (standard)*
-    - **Model route:** select **Make deployed models available through an external route**
-    - **Token authentication:** leave unchecked for the lab
+    - **Model access** (external route) and **Token authentication:** leave unchecked. They are greyed out for `ops-user`, because the dashboard only enables them for project admins and `team-ops` has `edit` on `arc-ops`.
+
+?> Why not *OpenVINO Model Server*? JobCast is a scikit-learn gradient-boosting model, and its ONNX export uses tree-ensemble operators (`ai.onnx.ml.TreeEnsembleClassifier`) that OpenVINO cannot load. MLServer runs ONNX models with ONNX Runtime, which supports them.
 
 !> In production ARC would turn on **token authentication**, so only callers with a service-account token for the project (such as the Slurm submit filter) can reach JobCast.
 
-2. Watch it come up. The dashboard queues it through Kueue, pulls the model from S3 and starts OpenVINO:
+2. Watch it come up. The dashboard queues it through Kueue, pulls the model from S3 and starts MLServer:
 
     ```bash
     oc get inferenceservice jobcast -n arc-ops -w
     oc get pods -n arc-ops -l serving.kserve.io/inferenceservice=jobcast
     ```
 
-3. Look at what KServe created. In RawDeployment mode it is a plain `Deployment` and `Service`:
+3. As admin (platform team), expose JobCast outside the cluster. KServe creates an OpenShift route for it:
+
+    ```bash
+    oc label inferenceservice jobcast -n arc-ops networking.kserve.io/visibility=exposed
+    ```
+
+4. Look at what KServe created. In RawDeployment mode it is a plain `Deployment`, `Service` and `Route`:
 
     ```bash
     oc get deployment,service -n arc-ops -l serving.kserve.io/inferenceservice=jobcast
+    oc get route jobcast -n arc-ops
     oc get inferenceservice jobcast -n arc-ops -o jsonpath='{.status.url}{"\n"}{.status.address.url}{"\n"}'
     ```
 
@@ -132,13 +142,17 @@ In the form use host `registry-db.rhoai-model-registries.svc.cluster.local`, por
     import requests
 
     # In-cluster address of the predictor, from the InferenceService status
-    url = "http://jobcast-predictor.arc-ops.svc.cluster.local:8888/v2/models/jobcast/infer"
+    url = "http://jobcast-predictor.arc-ops.svc.cluster.local:8080/v2/models/jobcast/infer"
 
     # queue, group, cores, gpus, mem_gb, walltime_h, input_gb, user_overrun_rate
     risky = [1, 0, 8, 2, 48.0, 2, 400.0, 0.45]
     safe  = [0, 1, 64, 0, 256.0, 24, 10.0, 0.05]
 
-    payload = {"inputs": [{"name": "input", "shape": [2, 8], "datatype": "FP32", "data": risky + safe}]}
+    payload = {
+        "inputs": [{"name": "input", "shape": [2, 8], "datatype": "FP32", "data": risky + safe}],
+        # Ask for both model outputs; without this MLServer only returns the label
+        "outputs": [{"name": "label"}, {"name": "probabilities"}],
+    }
     r = requests.post(url, json=payload, timeout=10)
     r.raise_for_status()
     for out in r.json()["outputs"]:
@@ -154,7 +168,8 @@ In the form use host `registry-db.rhoai-model-registries.svc.cluster.local`, por
     ```bash
     JOBCAST_URL=$(oc get inferenceservice jobcast -n arc-ops -o jsonpath='{.status.url}')
     curl -sk $JOBCAST_URL/v2/models/jobcast/infer -H 'Content-Type: application/json' \
-      -d '{"inputs":[{"name":"input","shape":[1,8],"datatype":"FP32","data":[1,0,8,2,48.0,2,400.0,0.45]}]}' | jq .outputs
+      -d '{"inputs":[{"name":"input","shape":[1,8],"datatype":"FP32","data":[1,0,8,2,48.0,2,400.0,0.45]}],
+           "outputs":[{"name":"label"},{"name":"probabilities"}]}' | jq .outputs
     ```
 
 3. Check the model metadata endpoint, useful for debugging input names and shapes:
@@ -165,11 +180,13 @@ In the form use host `registry-db.rhoai-model-registries.svc.cluster.local`, por
 
 ## 🔁 Roll out a new version
 
-When next week's pipeline publishes `jobcast/weekly/model.onnx`, ARC registers it as a new version and redeploys. OpenVINO picks the highest **numeric** version folder, so ARC's convention is to publish production versions as numbers (`3`, `4`, ...). For now, see the versions you have:
+When next week's pipeline publishes `jobcast/weekly/model.onnx`, ARC registers it as a new version pointing at its folder and redeploys from that version. The deployment serves exactly the folder it points at, so a new version never goes live by accident. ARC's convention is to publish production versions as numbers (`3`, `4`, ...) so registry versions and S3 folders line up. For now, see the versions you have:
 
 ```bash
-oc run mc -n arc-storage --rm -i --restart=Never --image=quay.io/minio/mc:latest --command -- sh -c '
-  mc alias set arc http://minio.arc-storage.svc:9000 arc-minio arc-minio-secret >/dev/null && mc ls arc/jobcast-models/jobcast/'
+oc run mc -n arc-storage --rm -i --restart=Never \
+  --image=cgr.dev/chainguard/minio-client:latest \
+  --env=MC_HOST_arc=http://arc-minio:arc-minio-secret@minio.arc-storage.svc:9000 \
+  -- ls arc/jobcast-models/jobcast/
 ```
 
 ## 🧪 Check your understanding
