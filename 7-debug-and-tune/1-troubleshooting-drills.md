@@ -9,19 +9,19 @@ Five tickets just landed in ARC's queue. Each one is a real failure mode on Open
 As cluster-admin, from a terminal that has this repository's `assets` folder (or paste each manifest from it):
 
 ```bash
-./assets/drills/break-all.sh
+bash assets/drills/break-all.sh
 ```
 
 ?> For drill 2, check the name of the serving runtime the dashboard created for JobCast with `oc get servingruntimes -n arc-ops`. If it is not `jobcast`, edit `runtime:` in `drill-2-jobcast-canary.yaml` before running the script.
 
 ## 🎫 Ticket 1: "Stella XL never starts"
 
-> *From astro-user:* I deployed `stella-xl` in arc-astro an hour ago. The dashboard just says it is pending. No pod, no errors.
+> *From astro-user:* I deployed `stella-xl` in arc-astro an hour ago. The dashboard just says it is pending. The pod sits in `SchedulingGated`, no errors.
 
 <details>
 <summary>Hint</summary>
 
-No pod usually means nothing was allowed to create one. Start at rung 1 of the ladder.
+`SchedulingGated` means something is holding the pod back before the scheduler even sees it. Start at rung 1 of the ladder.
 
 ```bash
 oc get workloads -n arc-astro
@@ -43,7 +43,7 @@ oc delete inferenceservice stella-xl -n arc-astro
 
 To see how a 4-GPU request could ever be admitted, compare `oc get clusterqueue arc-interactive -o yaml` with the batch queues: only a queue with enough nominal quota plus borrowing limit can admit it.
 
-Lesson: when a workload sits pending with no pod, look at Kueue before Kubernetes.
+Lesson: when a pod sits in `SchedulingGated`, Kueue has not admitted it yet. Look at Kueue before Kubernetes.
 
 </details>
 
@@ -66,13 +66,13 @@ oc logs -n arc-ops <pod> -c storage-initializer
 <details>
 <summary>Solution</summary>
 
-The `storage-initializer` init container fails because `s3://jobcast-models/jobcast-v9` does not exist. The pipeline publishes to `jobcast/<version>`, not `jobcast-<version>`.
+The `storage-initializer` init container fails with `No model found in jobcast-v9`: `s3://jobcast-models/jobcast-v9` does not exist. The pipeline publishes to `jobcast/<version>`, not `jobcast-<version>`. Point the canary at a real version folder, here `jobcast/3`.
 
 Fix the path, or better, deploy from the model registry so the path comes from a registered version:
 
 ```bash
 oc patch inferenceservice jobcast-canary -n arc-ops --type merge -p \
-  '{"spec":{"predictor":{"model":{"storage":{"path":"jobcast"}}}}}'
+  '{"spec":{"predictor":{"model":{"storage":{"path":"jobcast/3"}}}}}'
 oc get pods -n arc-ops -l serving.kserve.io/inferenceservice=jobcast-canary -w
 ```
 
@@ -116,13 +116,13 @@ Lesson: GPU work that bypasses Kueue also bypasses fair sharing. ARC could set `
 
 ## 🎫 Ticket 4: "Astronomy cannot call JobCast"
 
-> *From astro-user:* We want to use JobCast to warn our users too. Calling `http://jobcast-predictor.arc-ops.svc.cluster.local:8888` from our workbench just times out.
+> *From astro-user:* We want to use JobCast to warn our users too. Calling `http://jobcast-predictor.arc-ops.svc.cluster.local:8080` from our workbench just times out.
 
 Reproduce it from `arc-astro`:
 
 ```bash
 oc run curl-test -n arc-astro --rm -i --restart=Never --image=registry.access.redhat.com/ubi9/ubi-minimal -- \
-  curl -s --max-time 5 http://jobcast-predictor.arc-ops.svc.cluster.local:8888/v2/models/jobcast || echo "timed out"
+  curl -s --max-time 5 http://jobcast-predictor.arc-ops.svc.cluster.local:8080/v2/models/jobcast || echo "timed out"
 ```
 
 <details>
@@ -155,7 +155,7 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: arc-astro
       ports:
-        - port: 8888
+        - port: 8080
           protocol: TCP
 EOF
 ```
@@ -182,13 +182,13 @@ oc logs -n arc-astro -l serving.kserve.io/inferenceservice=stella-long -c kserve
 <details>
 <summary>Solution</summary>
 
-vLLM refuses to start: with `--gpu-memory-utilization=0.30` there is not enough GPU memory left after the weights for a KV cache that can hold even one 131,072-token sequence. The log states the KV cache it needs and the amount available, and suggests lowering `max_model_len` or raising `gpu_memory_utilization`.
+vLLM refuses to start: with `--gpu-memory-utilization=0.50` there is not enough GPU memory left after the weights for a KV cache that can hold even one 131,072-token sequence. The log states the KV cache it needs (16 GiB) and the amount available (about 1.2 GiB), estimates the longest context that fits (about 9,900 tokens), and suggests lowering `max_model_len` or raising `gpu_memory_utilization`.
 
 On a time-sliced GPU shared with the running Stella, raising memory is not an option. Choose a context length the memory can hold:
 
 ```bash
 oc patch inferenceservice stella-long -n arc-astro --type json -p \
-  '[{"op":"replace","path":"/spec/predictor/model/args","value":["--max-model-len=16384","--gpu-memory-utilization=0.30"]}]'
+  '[{"op":"replace","path":"/spec/predictor/model/args","value":["--max-model-len=8192","--gpu-memory-utilization=0.50"]}]'
 ```
 
 Lesson: context length costs GPU memory. Long-context serving needs dedicated GPUs (or MIG slices big enough), not a corner of a shared one.
@@ -198,7 +198,7 @@ Lesson: context length costs GPU memory. Long-context serving needs dedicated GP
 ## 🧹 Clean up
 
 ```bash
-./assets/drills/cleanup-all.sh
+bash assets/drills/cleanup-all.sh
 ```
 
 Keep the `allow-astro-to-jobcast` policy if your group decided to share JobCast; the cleanup script removes it.

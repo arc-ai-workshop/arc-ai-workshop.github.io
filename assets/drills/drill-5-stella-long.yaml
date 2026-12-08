@@ -13,6 +13,10 @@ spec:
   predictor:
     minReplicas: 1
     maxReplicas: 1
+    # Replace the crashing pod instead of waiting for it: with a rolling update the old pod keeps
+    # the queue's GPU quota and Kueue holds the fixed pod back.
+    deploymentStrategy:
+      type: Recreate
     model:
       modelFormat:
         name: vLLM
@@ -20,7 +24,7 @@ spec:
       storageUri: oci://registry.redhat.io/rhelai1/modelcar-llama-3-1-8b-instruct-fp8-dynamic:1.5
       args:
         - --max-model-len=131072
-        - --gpu-memory-utilization=0.30
+        - --gpu-memory-utilization=0.50
       resources:
         requests: {cpu: "2", memory: 12Gi, nvidia.com/gpu: "1"}
         limits:   {cpu: "4", memory: 16Gi, nvidia.com/gpu: "1"}

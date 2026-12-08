@@ -19,7 +19,7 @@ Higher concurrency usually raises throughput until the GPU or KV cache saturates
 
 1. Make sure Stella from Lab 5.2 is running and nothing else uses the GPU (delete the drill services if they are still there).
 
-2. Save a GuideLLM job template. It sends synthetic prompts of 512 tokens and asks for 256 tokens back, at 1, 2, 4 and 8 concurrent users, for 30 seconds each. `RUN_NAME` is replaced for each run so results stay side by side:
+2. Save a GuideLLM job template. It sends synthetic prompts of 512 tokens and asks for 256 tokens back, at 1, 2, 4, 8 and 16 concurrent users, for 30 seconds each (about 4 minutes per run). `RUN_NAME` is replaced for each run so results stay side by side:
 
     ```bash
     cat > /tmp/guidellm-job.yaml << 'EOF'
@@ -43,7 +43,7 @@ Higher concurrency usually raises throughput until the GPU or KV cache saturates
                 - name: GUIDELLM__SPEC__BACKEND
                   value: '{"kind": "openai_http", "target": "http://stella-predictor:8000", "model": "stella"}'
                 - name: GUIDELLM__SPEC__PROFILE
-                  value: '{"kind": "concurrent", "streams": [1, 2, 4, 8]}'
+                  value: '{"kind": "concurrent", "streams": [1, 2, 4, 8, 16]}'
                 - name: GUIDELLM__SPEC__CONSTRAINTS
                   value: '[{"kind": "max_duration", "seconds": 30}]'
                 - name: GUIDELLM__SPEC__DATA
@@ -75,10 +75,10 @@ Higher concurrency usually raises throughput until the GPU or KV cache saturates
 
     ```bash
     oc port-forward -n arc-astro deployment/stella-predictor 8000:8000 >/dev/null &
-    watch -n 5 "curl -s localhost:8000/metrics | grep -E '^vllm:(num_requests_running|num_requests_waiting|kv_cache_usage_perc) '"
+    watch -n 5 "curl -s localhost:8000/metrics | grep -E '^vllm:(num_requests_running|num_requests_waiting|kv_cache_usage_perc)[{ ]'"
     ```
 
-    In the console, **Observe** → **Metrics**: `DCGM_FI_DEV_GPU_UTIL` and `DCGM_FI_DEV_FB_USED`.
+    In the console, **Observe** → **Metrics**: `DCGM_FI_DEV_GPU_UTIL_RATIO` (0 to 1) and `DCGM_FI_DEV_FB_USED_BYTES`. The `pod` label shows which pod uses each GPU.
 
 4. Read the results:
 
@@ -86,14 +86,14 @@ Higher concurrency usually raises throughput until the GPU or KV cache saturates
     oc logs -f job/guidellm-baseline -n arc-astro
     ```
 
-5. Record the baseline in a table like this one. You will fill in the other rows as you tune:
+5. Record the baseline in a table like this one. You will fill in the other rows as you tune. Take "Max waiting" from the `watch` terminal, and the preemptions from vLLM once the run has finished (the counter restarts with every new Stella pod): `curl -s localhost:8000/metrics | grep '^vllm:num_preemptions_total'`.
 
-    | Run | Setting | TTFT p50 at 8 users | ITL p50 at 8 users | Output tokens/s at 8 users | Max waiting |
-    | --- | --- | --- | --- | --- | --- |
-    | Baseline | runtime defaults, `gpu-memory-utilization=0.80` | | | | |
-    | Tune A | `max-num-seqs=4` | | | | |
-    | Tune B | `gpu-memory-utilization=0.50` | | | | |
-    | Tune C | best of the above | | | | |
+    | Run | Setting | TTFT p95 at 16 users | ITL p95 at 16 users | Output tokens/s at 16 users | Max waiting | Preemptions |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | Baseline | runtime defaults, `gpu-memory-utilization=0.80` | | | | | |
+    | Tune A | `max-num-seqs=4` | | | | | |
+    | Tune B | `gpu-memory-utilization=0.50` | | | | | |
+    | Tune C | best of the above | | | | | |
 
 ## 🎛️ Tune A: batch size
 
@@ -113,7 +113,7 @@ vLLM batches concurrent requests. `--max-num-seqs` caps how many sequences run t
     oc logs -f job/guidellm-tune-a -n arc-astro
     ```
 
-    At 8 users, half the requests now wait: `num_requests_waiting` goes up, TTFT jumps and throughput drops, even though ITL for the running requests may improve.
+    From 8 users on, requests now wait: `num_requests_waiting` goes up, TTFT p95 jumps and throughput drops, even though ITL for the running requests may improve. At 8 users the TTFT median barely moves, because half the requests still start at once: the waiting shows in the p95.
 
 ## 🎛️ Tune B: KV cache memory
 
@@ -128,10 +128,12 @@ The KV cache holds attention state for every running sequence. Less memory means
 2. In the new pod's log, compare the reported KV cache size (in tokens) and maximum concurrency with the baseline:
 
     ```bash
-    oc logs -n arc-astro -l serving.kserve.io/inferenceservice=stella -c kserve-container | grep -iE 'kv cache|concurrency'
+    oc logs -n arc-astro -l serving.kserve.io/inferenceservice=stella -c kserve-container --tail=-1 | grep -E 'KV cache size|Maximum concurrency'
     ```
 
-3. Benchmark again with `sed 's/RUN_NAME/tune-b/' /tmp/guidellm-job.yaml | oc apply -n arc-astro -f-` and record the results. Watch `vllm:num_preemptions_total` as well.
+    On an L4 the cache drops from about 64,000 tokens to about 9,900. Each benchmark request needs about 800 tokens (512 in, 256 out), so roughly 12 requests fit at once.
+
+3. Benchmark again with `sed 's/RUN_NAME/tune-b/' /tmp/guidellm-job.yaml | oc apply -n arc-astro -f-` and record the results. Up to 8 users nothing changes, because 8 requests still fit. At 16 users they no longer do: `kv_cache_usage_perc` climbs towards 1, requests wait, `vllm:num_preemptions_total` rises, and ITL p95 and throughput get worse. On 30-second runs TTFT may barely move.
 
 ## 🏁 Tune C: pick ARC's settings
 
