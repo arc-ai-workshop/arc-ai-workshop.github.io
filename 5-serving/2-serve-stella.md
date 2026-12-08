@@ -57,7 +57,7 @@ spec:
 EOF
 ```
 
-?> Use the Red Hat AI Inference Server image that matches your OpenShift AI 3.5 release. `oc get servingruntimes.serving.kserve.io -n redhat-ods-applications -o yaml | grep image:` or the dashboard's built-in vLLM template shows the version shipped with your platform.
+?> Use the Red Hat AI Inference Server image that matches your OpenShift AI 3.5 release. The dashboard's built-in vLLM template shows the version shipped with your platform: `oc get template vllm-cuda-runtime-template -n redhat-ods-applications -o jsonpath='{.objects[0].spec.containers[0].image}{"\n"}'`
 
 ## 🚀 Deploy Stella
 
@@ -146,6 +146,8 @@ EOF
     oc get inferenceservice stella -n arc-astro -o jsonpath='{.status.address.url}{"\n"}'
     ```
 
+    !> The status reports port `8080`, but on OpenShift AI 3.5 the predictor service is headless, so callers connect straight to the pod on the port vLLM listens on. The working base URL is `http://stella-predictor.arc-astro.svc.cluster.local:8000/v1`.
+
 ## 📊 Read vLLM's metrics
 
 vLLM exposes Prometheus metrics. These are the numbers you will tune against after lunch:
@@ -173,47 +175,51 @@ A single vLLM instance is limited by one GPU. **llm-d** (distributed inference, 
 
 !> Only do this if your cluster has **at least two physical GPUs** with enough free memory. Two replicas on one time-sliced GPU will run out of GPU memory. llm-d also needs a Gateway and its tokenizer runs on an amd64 node.
 
-1. Create the inference gateway (once per cluster):
+?> The `LLMInferenceService` pods do not carry a Kueue queue label, so they bypass ARC's GPU quotas. This example runs two independent single-GPU replicas as plain Deployments. Only multi-node llm-d (one model split across nodes) needs the LeaderWorkerSet operator.
+
+1. As admin, stop the single-replica Stella so its GPU is free:
 
     ```bash
-    cat << 'EOF' | oc apply -f-
-    apiVersion: gateway.networking.k8s.io/v1
-    kind: GatewayClass
-    metadata:
-      name: openshift-default
-    spec:
-      controllerName: openshift.io/gateway-controller/v1
-    ---
-    apiVersion: gateway.networking.k8s.io/v1
-    kind: Gateway
-    metadata:
-      name: openshift-ai-inference
-      namespace: openshift-ingress
-    spec:
-      gatewayClassName: openshift-default
-      listeners:
-        - name: http
-          port: 80
-          protocol: HTTP
-          allowedRoutes:
-            namespaces:
-              from: All
-    EOF
+    oc annotate inferenceservice stella -n arc-astro serving.kserve.io/stop=true
     ```
 
-2. Deploy Stella with two replicas and prefix-cache-aware routing. The full manifest, including the router scheduler configuration, is in `assets/stella-llm-d.yaml` in this repository. Apply it:
+2. llm-d traffic goes through the platform's inference gateway, `openshift-ai-inference` in `openshift-ingress`. Do **not** create or replace it. Check that it is programmed, then allow routes from `arc-astro`:
+
+    ```bash
+    oc get gateway openshift-ai-inference -n openshift-ingress \
+      -o jsonpath='{range .status.listeners[*].conditions[*]}{.type}={.status} {.message}{"\n"}{end}'
+    oc patch gateway openshift-ai-inference -n openshift-ingress --type=json \
+      -p '[{"op":"add","path":"/spec/listeners/0/allowedRoutes/namespaces/selector/matchExpressions/0/values/-","value":"arc-astro"}]'
+    ```
+
+    If `Programmed=False` with `secret openshift-ingress/default-gateway-tls not found`, the gateway has no TLS certificate. Give it a copy of the cluster's wildcard ingress certificate:
+
+    ```bash
+    oc get secret cert-manager-ingress-cert -n openshift-ingress -o json \
+      | jq '{apiVersion, kind, type, data: {"tls.crt": .data["tls.crt"], "tls.key": .data["tls.key"]}, metadata: {name: "default-gateway-tls", namespace: "openshift-ingress"}}' \
+      | oc create -f -
+    ```
+
+3. Deploy Stella with two replicas and prefix-cache-aware routing. The full manifest, including the router scheduler configuration, is in `assets/stella-llm-d.yaml` in this repository. Apply it:
 
     ```bash
     oc apply -n arc-astro -f assets/stella-llm-d.yaml
     oc get llminferenceservice -n arc-astro -w
     ```
 
-3. When it is ready, call it through its URL:
+4. When it is ready (about 10 minutes), call it through its URL:
 
     ```bash
     LLMD_URL=$(oc get llminferenceservice stella-llm-d -n arc-astro -o jsonpath='{.status.url}')
     curl -s $LLMD_URL/v1/completions -H 'Content-Type: application/json' \
       -d '{"model": "stella-llm-d", "prompt": "The Andromeda galaxy is", "max_tokens": 40}' | jq -r '.choices[0].text'
+    ```
+
+5. Clean up and bring back the single-replica Stella, which the afternoon labs use. If you want the optional llm-d comparison in Lab 7.2, you redeploy llm-d there after the baseline benchmark:
+
+    ```bash
+    oc delete llminferenceservice stella-llm-d -n arc-astro
+    oc annotate inferenceservice stella -n arc-astro serving.kserve.io/stop-
     ```
 
 !> llm-d flow control changed between 3.4 and 3.5 (API group, metrics prefix and saturation detector configuration). If you reuse llm-d manifests from older material, check them against the 3.5 release notes.

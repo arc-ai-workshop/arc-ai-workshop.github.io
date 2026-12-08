@@ -148,7 +148,7 @@ oc patch inferenceservice stella -n arc-astro --type json -p '[{"op":"remove","p
 
 ## 🧩 Optional: compare against llm-d
 
-If you deployed `stella-llm-d` in Lab 5.2 on two physical GPUs, run the same GuideLLM job with `target` set to the `LLMInferenceService` URL (`oc get llminferenceservice stella-llm-d -n arc-astro -o jsonpath='{.status.url}'`) and model `stella-llm-d`. Compare throughput at 8 users with the single-replica baseline. Prefix-cache-aware routing helps most when many requests share a long system prompt; try a dataset with a shared prefix to see it.
+If your cluster has two free physical GPUs, redeploy `stella-llm-d` with steps 1–4 of the optional llm-d section in Lab 5.2 (stop Stella, open the gateway to `arc-astro`, apply `assets/stella-llm-d.yaml`), then run the same GuideLLM job with `target` set to the `LLMInferenceService` URL (`oc get llminferenceservice stella-llm-d -n arc-astro -o jsonpath='{.status.url}'`) and model `stella-llm-d`. Compare throughput at 8 users with the single-replica baseline. Prefix-cache-aware routing helps most when many requests share a long system prompt; try a dataset with a shared prefix to see it. Clean up afterwards with step 5 of the same section.
 
 ## 🧪 Check your understanding
 
