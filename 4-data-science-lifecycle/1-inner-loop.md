@@ -45,7 +45,7 @@ ARC will use its production S3 service later. For the workshop you deploy MinIO 
         spec:
           containers:
           - name: minio
-            image: quay.io/minio/minio:latest
+            image: cgr.dev/chainguard/minio:latest
             args: ["server", "/data", "--console-address", ":9001"]
             envFrom:
             - secretRef: {name: minio-root}
@@ -75,10 +75,11 @@ ARC will use its production S3 service later. For the workshop you deploy MinIO 
 2. Create the buckets JobCast needs:
 
     ```bash
-    oc run mc -n arc-storage --rm -i --restart=Never --image=quay.io/minio/mc:latest --command -- sh -c '
-      mc alias set arc http://minio.arc-storage.svc:9000 arc-minio arc-minio-secret &&
-      mc mb -p arc/jobcast-data arc/jobcast-models arc/jobcast-pipelines &&
-      mc ls arc'
+    oc run mc -n arc-storage --rm -i --restart=Never \
+      --image=cgr.dev/chainguard/minio-client:latest \
+      --env=MC_HOST_arc=http://arc-minio:arc-minio-secret@minio.arc-storage.svc:9000 \
+      -- mb -p arc/jobcast-data arc/jobcast-models arc/jobcast-pipelines
+
     ```
 
 3. Open the MinIO console to look around later:
