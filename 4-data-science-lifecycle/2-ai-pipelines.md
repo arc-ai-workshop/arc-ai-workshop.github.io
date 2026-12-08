@@ -28,7 +28,7 @@ A pipeline server (a `DataSciencePipelinesApplication`, DSPA) runs per project a
 
     ```bash
     oc get dspa -n arc-ops
-    oc get pods -n arc-ops | grep -E 'ds-pipeline|mariadb|minio'
+    oc get pods -n arc-ops | grep -E 'ds-pipeline|mariadb'
     ```
 
 ?> OpenShift AI 3.5 calls the feature **AI pipelines**. The `DataScienceCluster` component is `aipipelines` and the API is `datasciencepipelinesapplications.opendatahub.io/v1`. Older material that says "data science pipelines" and uses `v1alpha1` will not work on 3.x.
@@ -40,6 +40,8 @@ A pipeline server (a `DataSciencePipelinesApplication`, DSPA) runs per project a
     ```bash
     pip install -q kfp kfp-kubernetes
     ```
+
+    ?> pip may print an `ERROR` about dependency conflicts (`ray`, `jupyterlab`). Those packages come with the workbench image and are not used here, so you can ignore it.
 
 2. Create a file called `jobcast_pipeline.py` and paste the pipeline below. Read it before you run it: the components contain the same code you ran in the notebook.
 
@@ -190,14 +192,15 @@ A pipeline server (a `DataSciencePipelinesApplication`, DSPA) runs per project a
     - **Name:** `jobcast-v2`
     - Keep the default parameters (`model_version` is `2`).
 
-4. Watch the graph. Click each node to see its logs, inputs and outputs. When `train-model` finishes, open its **Metrics** artifact and check `roc_auc`.
+4. Watch the graph. Click each node to see its logs, inputs and outputs. When `train-model` finishes, open its **Metrics** artifact and check `roc_auc` (about 0.81).
 
 5. When the run succeeds, confirm the new model version landed in S3:
 
     ```bash
-    oc run mc -n arc-storage --rm -i --restart=Never --image=quay.io/minio/mc:latest --command -- sh -c '
-      mc alias set arc http://minio.arc-storage.svc:9000 arc-minio arc-minio-secret >/dev/null &&
-      mc ls -r arc/jobcast-models/jobcast'
+    oc run mc -n arc-storage --rm -i --restart=Never \
+      --image=cgr.dev/chainguard/minio-client:latest \
+      --env=MC_HOST_arc=http://arc-minio:arc-minio-secret@minio.arc-storage.svc:9000 \
+      -- ls -r arc/jobcast-models/jobcast
     ```
 
     You see `jobcast/1/model.onnx` from the notebook and `jobcast/2/model.onnx` from the pipeline.
