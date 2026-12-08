@@ -24,14 +24,15 @@ In this lab you connect JobCast to TrustyAI, give it a picture of what normal lo
 
     If `cluster-monitoring-config` already exists, edit it and add `enableUserWorkload: true` instead of replacing it.
 
-2. Let the KServe logger trust TrustyAI's TLS certificate. Edit the KServe configuration and add three fields to the JSON under the `logger` key:
+2. Let the KServe logger trust TrustyAI's TLS certificate. The operator owns the KServe configuration and reverts manual edits, so first mark it as unmanaged, then add three fields to the JSON under the `logger` key:
 
     ```bash
+    oc annotate configmap inferenceservice-config -n redhat-ods-applications opendatahub.io/managed=false
     oc get configmap inferenceservice-config -n redhat-ods-applications -o jsonpath='{.data.logger}' | jq .
     oc edit configmap inferenceservice-config -n redhat-ods-applications
     ```
 
-    Inside `logger`, add:
+    Edit the real `logger` key near the bottom, not the commented `_example` block at the top. Inside `logger`, add:
 
     ```json
     "caBundle": "kserve-logger-ca-bundle",
@@ -85,7 +86,7 @@ In this lab you connect JobCast to TrustyAI, give it a picture of what normal lo
     oc get inferenceservice jobcast -n arc-ops -o jsonpath='{.spec.predictor.logger}{"\n"}'
     ```
 
-    The last command should print a logger pointing at the TrustyAI service. In the dashboard, the JobCast deployment now has a **Model bias** tab.
+    The last command should print a logger pointing at the TrustyAI service. In the dashboard, the JobCast deployment now has a **Model bias** tab, a quick sign that TrustyAI is connected to the model. It stays empty ("Bias metrics not configured"): the tab is for fairness metrics, which you can configure there. For simplicity this lab watches its metrics in Prometheus, where the rest of ARC's metrics are stored as well.
 
 3. Get the TrustyAI endpoint and a token for `ops-user`. Keep this terminal open:
 
@@ -109,12 +110,15 @@ Drift is always measured against something. You upload a sample of JobCast's tra
     import pandas as pd
 
     FEATURES = ["queue", "group", "cores", "gpus", "mem_gb", "walltime_h", "input_gb", "user_overrun_rate"]
-    URL = "http://jobcast-predictor.arc-ops.svc.cluster.local:8888/v2/models/jobcast/infer"
+    # Port 9081 is the KServe logging agent in front of the model. Calls to 8080 skip it and TrustyAI never sees them.
+    URL = "http://jobcast-predictor.arc-ops.svc.cluster.local:9081/v2/models/jobcast/infer"
 
     ref = pd.read_csv("borealis_jobs.csv").sample(1000, random_state=1)[FEATURES].astype("float32")
     rows = ref.values.tolist()
 
-    # Ask JobCast for its predictions on the reference rows
+    # Ask JobCast for its predictions on the reference rows.
+    # Send only "inputs": TrustyAI rejects logged requests that also list "outputs".
+    # MLServer then returns the predicted label as a single output called "predict".
     pred = requests.post(URL, json={"inputs": [{"name": "input", "shape": [len(rows), 8],
                                                 "datatype": "FP32", "data": sum(rows, [])}]}).json()
     outputs = {o["name"]: o for o in pred["outputs"]}
@@ -124,7 +128,7 @@ Drift is always measured against something. You upload a sample of JobCast's tra
         "data_tag": "TRAINING",
         "request": {"inputs": [{"name": "input", "shape": [len(rows), 8], "datatype": "FP32", "data": rows}]},
         "response": {"outputs": [
-            {"name": "label", "shape": [len(rows)], "datatype": "INT64", "data": outputs["label"]["data"]},
+            {"name": "predict", "shape": [len(rows), 1], "datatype": "INT64", "data": outputs["predict"]["data"]},
         ]},
     }
     with open("training_data.json", "w") as f:
@@ -152,7 +156,7 @@ Drift is always measured against something. You upload a sample of JobCast's tra
         "input-0": "queue", "input-1": "group", "input-2": "cores", "input-3": "gpus",
         "input-4": "mem_gb", "input-5": "walltime_h", "input-6": "input_gb", "input-7": "user_overrun_rate"
       },
-      "outputMapping": {"label-0": "overrun_predicted"}
+      "outputMapping": {"predict-0": "overrun_predicted"}
     }'
     curl -sk -H "Authorization: Bearer ${TOKEN}" $TRUSTY/info | jq '.["jobcast"].data.inputSchema.nameMapping'
     ```
@@ -192,7 +196,7 @@ curl -sk -H "Authorization: Bearer ${TOKEN}" -X POST $TRUSTY/metrics/drift/means
     trustyai_meanshift{model="jobcast"}
     ```
 
-    Set the refresh to 15 seconds. Every feature should sit near 1.
+    Set the refresh to 15 seconds. Every feature should stay well above 0.05. Values anywhere between about 0.3 and 1 are normal: they are p-values, not similarity scores.
 
 3. Now simulate the Borealis change: a new short-job queue and a faster filesystem. Users request 1 to 2 hour walltimes and inputs ten times larger:
 
@@ -205,7 +209,7 @@ curl -sk -H "Authorization: Bearer ${TOKEN}" -X POST $TRUSTY/metrics/drift/means
     print("sent drifted traffic")
     ```
 
-4. Watch the metric again. `walltime_h` and `input_gb` fall towards 0 while the untouched features stay near 1:
+4. Watch the metric again. `walltime_h` and `input_gb` fall towards 0 while the untouched features stay high. The model output `overrun_predicted` drops too, because JobCast now predicts overruns far more often:
 
     ```text
     trustyai_meanshift{model="jobcast", subcategory=~"walltime_h|input_gb|cores"}
