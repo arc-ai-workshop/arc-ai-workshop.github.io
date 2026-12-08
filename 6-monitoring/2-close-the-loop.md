@@ -24,7 +24,10 @@ Drift means the inputs changed. It does not automatically mean the predictions g
     from sklearn.metrics import roc_auc_score
 
     FEATURES = ["queue", "group", "cores", "gpus", "mem_gb", "walltime_h", "input_gb", "user_overrun_rate"]
-    URL = "http://jobcast-predictor.arc-ops.svc.cluster.local:8888/v2/models/jobcast/infer"
+    # Evaluation calls go straight to the model (8080), so they are not recorded as live traffic by TrustyAI.
+    EVAL_URL = "http://jobcast-predictor.arc-ops.svc.cluster.local:8080/v2/models/jobcast/infer"
+    # Live traffic goes through the KServe logging agent (9081), so TrustyAI records it.
+    LIVE_URL = "http://jobcast-predictor.arc-ops.svc.cluster.local:9081/v2/models/jobcast/infer"
 
     def borealis_week(n, seed, new_queue_share):
         """Finished Borealis jobs with known outcomes; same simulator as the Day 2 pipeline."""
@@ -51,8 +54,9 @@ Drift means the inputs changed. It does not automatically mean the predictions g
 
     def live_check(X, y, label):
         """Score X with the deployed JobCast and compare it with what actually happened."""
-        r = requests.post(URL, json={"inputs": [{"name": "input", "shape": [len(X), 8], "datatype": "FP32",
-                                                 "data": X[FEATURES].values.ravel().tolist()}]})
+        r = requests.post(EVAL_URL, json={"inputs": [{"name": "input", "shape": [len(X), 8], "datatype": "FP32",
+                                                      "data": X[FEATURES].values.ravel().tolist()}],
+                                          "outputs": [{"name": "probabilities"}]})
         r.raise_for_status()
         p = np.array({o["name"]: o for o in r.json()["outputs"]}["probabilities"]["data"]).reshape(-1, 2)[:, 1]
         print(f"{label}: actual overrun rate {y.mean():.2f} | predicted {p.mean():.2f} | "
@@ -84,9 +88,10 @@ The Day 2 pipeline has a `new_queue_share` parameter: the share of jobs in the t
 3. Confirm v3 reached S3:
 
     ```bash
-    oc run mc -n arc-storage --rm -i --restart=Never --image=quay.io/minio/mc:latest --command -- sh -c '
-      mc alias set arc http://minio.arc-storage.svc:9000 arc-minio arc-minio-secret >/dev/null &&
-      mc ls -r arc/jobcast-models/jobcast'
+    oc run mc -n arc-storage --rm -i --restart=Never \
+      --image=cgr.dev/chainguard/minio-client:latest \
+      --env=MC_HOST_arc=http://arc-minio:arc-minio-secret@minio.arc-storage.svc:9000 \
+      -- ls -r arc/jobcast-models/jobcast
     ```
 
     You see `jobcast/3/model.onnx` next to versions 1 and 2.
@@ -99,7 +104,7 @@ The Day 2 pipeline has a `new_queue_share` parameter: the share of jobs in the t
     - **Version name:** `3`
     - **Version description:** Retrained after the Borealis short-job queue change
     - **Source model format:** `onnx`, version `1`
-    - **Model location:** Object storage, `jobcast-s3` connection, path `jobcast`
+    - **Model location:** Object storage, `jobcast-s3` connection, path `jobcast/3`
 
 2. Add properties: `roc_auc` (from the `jobcast-v3` run), `pipeline_run` = `jobcast-v3`, `reason` = `drift on walltime_h and input_gb`.
 
@@ -107,23 +112,26 @@ The registry now tells the full story: what changed, when, why, and which run pr
 
 ## 🚀 Step 4: Roll out version 3
 
-OpenVINO serves the highest numeric version folder under `jobcast/`, and the storage initializer downloads the model when the predictor pod starts. So rolling out v3 is a restart:
+The deployment serves exactly the folder it points at, so rolling out v3 means pointing it at `jobcast/3`. KServe starts a new pod that downloads v3 and removes the v2 pod only once the new one is ready. The URL and the TrustyAI logger stay the same.
 
-1. Restart the predictor and wait for the new pod:
+1. Point the deployment at version 3 and wait for the rollout:
 
     ```bash
-    oc rollout restart deployment/jobcast-predictor -n arc-ops
+    oc patch inferenceservice jobcast -n arc-ops --type merge \
+      -p '{"spec":{"predictor":{"model":{"storage":{"path":"jobcast/3"}}}}}'
     oc rollout status deployment/jobcast-predictor -n arc-ops
     ```
 
 2. Confirm which version is live:
 
     ```bash
-    JOBCAST_URL=$(oc get inferenceservice jobcast -n arc-ops -o jsonpath='{.status.url}')
-    curl -sk $JOBCAST_URL/v2/models/jobcast | jq '.versions'
+    oc get inferenceservice jobcast -n arc-ops -o jsonpath='{.spec.predictor.model.storage.path}{"\n"}'
+    oc logs -n arc-ops deployment/jobcast-predictor -c storage-initializer | grep 'Downloaded object'
     ```
 
-    Expected: `["3"]`.
+    Expected: `jobcast/3` and `Downloaded object jobcast/3/model.onnx`.
+
+?> The registry's **Deployments** view still lists the `jobcast` deployment under version 2: the registry records that link when you deploy from it, and it does not follow later changes to the deployment. The version 3 entry, with its `pipeline_run` and `reason` properties, records what you rolled out and why.
 
 3. Back in the notebook, score the same week again:
 
@@ -133,7 +141,7 @@ OpenVINO serves the highest numeric version folder under `jobcast/`, and the sto
 
     The predicted overrun rate should now sit close to the actual one (about 0.52), with accuracy up to around 0.73. v2 and v3 were compared on the same week of jobs, which is the only fair comparison.
 
-!> A restart briefly takes the single replica offline. In production ARC would run two replicas, or deploy v3 as a separate deployment and switch the submit filter over once it is healthy.
+!> The rolling update avoids downtime, but every caller switches to v3 at once. In production ARC might deploy v3 as a separate deployment first and switch the submit filter over once it is healthy.
 
 ## 🎯 Step 5: Point TrustyAI at the new normal
 
@@ -145,12 +153,13 @@ The alert keeps firing as long as TrustyAI compares live traffic with the **old*
     import json
     ref_X, _ = borealis_week(1000, seed=7, new_queue_share=0.5)
     rows = ref_X[FEATURES].values.tolist()
-    pred = requests.post(URL, json={"inputs": [{"name": "input", "shape": [len(rows), 8],
-                                                "datatype": "FP32", "data": sum(rows, [])}]}).json()
-    labels = {o["name"]: o for o in pred["outputs"]}["label"]["data"]
+    # Same rules as Lab 6.1: logged port, only "inputs", and the label comes back as "predict"
+    pred = requests.post(LIVE_URL, json={"inputs": [{"name": "input", "shape": [len(rows), 8],
+                                                     "datatype": "FP32", "data": sum(rows, [])}]}).json()
+    labels = {o["name"]: o for o in pred["outputs"]}["predict"]["data"]
     payload = {"model_name": "jobcast", "data_tag": "TRAINING_V3",
                "request": {"inputs": [{"name": "input", "shape": [len(rows), 8], "datatype": "FP32", "data": rows}]},
-               "response": {"outputs": [{"name": "label", "shape": [len(rows)], "datatype": "INT64", "data": labels}]}}
+               "response": {"outputs": [{"name": "predict", "shape": [len(rows), 1], "datatype": "INT64", "data": labels}]}}
     json.dump(payload, open("training_data_v3.json", "w"))
     ```
 
@@ -171,7 +180,7 @@ The alert keeps firing as long as TrustyAI compares live traffic with the **old*
     curl -sk -H "Authorization: Bearer ${TOKEN}" -X DELETE $TRUSTY/metrics/drift/meanshift/request \
       -H 'Content-Type: application/json' -d "{\"requestId\": \"${OLD_ID}\"}"
     curl -sk -H "Authorization: Bearer ${TOKEN}" -X POST $TRUSTY/metrics/drift/meanshift/request \
-      -H 'Content-Type: application/json' -d '{"modelId": "jobcast", "referenceTag": "TRAINING_V3"}'
+      -H 'Content-Type: application/json' -d '{"modelId": "jobcast", "referenceTag": "TRAINING_V3", "batchSize": 3000}'
     ```
 
 4. Send a stream of "new normal" traffic from the notebook:
@@ -180,15 +189,15 @@ The alert keeps firing as long as TrustyAI compares live traffic with the **old*
     import time
     new_normal, _ = borealis_week(2000, seed=202, new_queue_share=0.5)
     for chunk in np.array_split(new_normal, 40):
-        requests.post(URL, json={"inputs": [{"name": "input", "shape": [len(chunk), 8], "datatype": "FP32",
-                                             "data": chunk[FEATURES].values.ravel().tolist()}]}).raise_for_status()
+        requests.post(LIVE_URL, json={"inputs": [{"name": "input", "shape": [len(chunk), 8], "datatype": "FP32",
+                                                  "data": chunk[FEATURES].values.ravel().tolist()}]}).raise_for_status()
         time.sleep(0.5)
     print("sent new-normal traffic")
     ```
 
-5. In **Observe** → **Metrics**, query `trustyai_meanshift{model="jobcast"}` again. The values for `walltime_h` and `input_gb` climb back towards 1, and after five minutes `JobCastInputDrift` disappears from **Observe** → **Alerting**.
+5. In **Observe** → **Metrics**, query `trustyai_meanshift{model="jobcast"}` again. The values for `walltime_h` and `input_gb` climb back up (anything from about 0.3 to 1 is normal), and within a few minutes `JobCastInputDrift` disappears from **Observe** → **Alerting**.
 
-?> If the alert stays, TrustyAI may still be mixing in the drifted requests from Lab 6.1. Send another batch of new-normal traffic and wait a few minutes; the metric is computed over the data TrustyAI has stored.
+?> If the alert stays, the 3000-request window may still include drifted requests from Lab 6.1. Send another batch of new-normal traffic and wait a few minutes. If MeanShift reports no data at all, check that the scheduled request still exists (see the note in Lab 6.1).
 
 ## 🤖 Should this be automatic?
 
@@ -198,12 +207,12 @@ You just did by hand what ARC could automate: Alertmanager can call a webhook th
 
 - Why did you compare v2 and v3 on the same week of jobs, rather than comparing their pipeline `roc_auc` values?
 - After the rollout, why did the drift alert keep firing until you changed TrustyAI's reference?
-- What would go wrong if the weekly schedule published to a folder called `weekly` and you restarted the predictor?
+- What would go wrong if you pointed the deployment at `jobcast/weekly`, the folder the weekly schedule overwrites?
 
 <details>
 <summary>Answer to the last question</summary>
 
-OpenVINO only serves numeric version folders, so `weekly` would be ignored and the predictor would keep serving the highest number. That is why ARC publishes production versions as numbers and uses the registry to record which run produced each one.
+The model is downloaded every time a predictor pod starts. With `jobcast/weekly`, any pod restart (a node drain, a crash, a scale-up) would silently pick up whatever the schedule published last, without a review, a registry entry or a rollout. Numbered folders never change once written, so the deployment only changes when someone points it at a new version. That is why ARC publishes production versions as numbers and uses the registry to record which run produced each one.
 
 </details>
 

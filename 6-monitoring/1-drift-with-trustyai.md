@@ -56,7 +56,7 @@ In this lab you connect JobCast to TrustyAI, give it a picture of what normal lo
 
 ## 🛡️ Install TrustyAI for arc-ops
 
-1. Create a `TrustyAIService` in the project. It stores inference data on a small PVC and computes scheduled metrics every 5 seconds:
+1. Create a `TrustyAIService` in the project. It stores inference data on a small PVC and computes scheduled metrics every 5 seconds. `batchSize` is how many stored rows TrustyAI considers, and TrustyAI only finds reference data inside that window, so make it large: the next lab uploads a second reference after thousands of requests. It cannot be changed after the service is created.
 
     ```bash
     cat << 'EOF' | oc apply -n arc-ops -f-
@@ -74,7 +74,7 @@ In this lab you connect JobCast to TrustyAI, give it a picture of what normal lo
         format: "CSV"
       metrics:
         schedule: "5s"
-        batchSize: 5000
+        batchSize: 20000
     EOF
     ```
 
@@ -165,12 +165,14 @@ Drift is always measured against something. You upload a sample of JobCast's tra
 
 ## 📏 Schedule the drift metric
 
-**MeanShift** compares the mean of each live feature with the reference using a t-test. Values near **1** mean "looks like training"; values near **0** mean the feature has drifted.
+**MeanShift** compares the mean of each live feature with the reference using a t-test. Values near **1** mean "looks like training"; values near **0** mean the feature has drifted. The request's `batchSize` sets the window: MeanShift compares the reference with the latest 3000 requests, so old traffic stops counting once enough new traffic arrives.
 
 ```bash
 curl -sk -H "Authorization: Bearer ${TOKEN}" -X POST $TRUSTY/metrics/drift/meanshift/request \
-  -H 'Content-Type: application/json' -d '{"modelId": "jobcast", "referenceTag": "TRAINING"}'
+  -H 'Content-Type: application/json' -d '{"modelId": "jobcast", "referenceTag": "TRAINING", "batchSize": 3000}'
 ```
+
+?> Scheduled metrics live in the TrustyAI pod's memory. If the pod restarts, list them with `curl -sk -H "Authorization: Bearer ${TOKEN}" $TRUSTY/metrics/drift/meanshift/requests` and schedule the request again if it is gone.
 
 ## 🚦 Normal traffic, then drift
 
@@ -196,7 +198,7 @@ curl -sk -H "Authorization: Bearer ${TOKEN}" -X POST $TRUSTY/metrics/drift/means
     trustyai_meanshift{model="jobcast"}
     ```
 
-    Set the refresh to 15 seconds. Every feature should stay well above 0.05. Values anywhere between about 0.3 and 1 are normal: they are p-values, not similarity scores.
+    Set the refresh to 15 seconds. Most values sit somewhere between about 0.3 and 1: they are p-values, not similarity scores, so they move around even without drift, and one feature may dip below 0.05 by chance. Drift looks very different: a value of almost exactly 0.
 
 3. Now simulate the Borealis change: a new short-job queue and a faster filesystem. Users request 1 to 2 hour walltimes and inputs ten times larger:
 
@@ -231,7 +233,7 @@ spec:
     - name: jobcast.rules
       rules:
         - alert: JobCastInputDrift
-          expr: min by (subcategory) (trustyai_meanshift{model="jobcast"}) < 0.05
+          expr: min by (subcategory) (trustyai_meanshift{model="jobcast"}) < 0.001
           for: 5m
           labels:
             severity: warning
@@ -243,6 +245,8 @@ EOF
 ```
 
 After five minutes of drifted traffic the alert fires under **Observe** → **Alerting**.
+
+?> Why `0.001` and not the usual `0.05`? The rule checks nine columns. Even with no drift at all, the chance that at least one of nine p-values falls below 0.05 is about one in three, so the alert would fire on noise. Real drift drives the value to almost exactly 0.
 
 ## 🧪 Check your understanding
 
