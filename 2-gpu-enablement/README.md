@@ -1,6 +1,6 @@
 # 🏎️ Module 2: GPU Enablement
 
-> Day 1 afternoon · Slides: Day 1 deck, section 3 · Labs: about 165 minutes
+> Day 1 afternoon · Slides: Day1-2-Module-2-GPUs · Labs: about 165 minutes
 
 ARC bought GPU nodes for the AI Platform, but OpenShift does not know how to use them yet. In this module you turn bare GPU hardware into a managed, shareable, self-service resource.
 

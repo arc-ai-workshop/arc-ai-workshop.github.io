@@ -1,6 +1,6 @@
 # 🔭 Module 6: Model Monitoring
 
-> Day 3 early afternoon · Slides: Day 3 deck, section 2 · Labs: about 75 minutes
+> Day 3 early afternoon · Slides: Day3-2-Module-6-Monitoring · Labs: about 75 minutes
 
 A model that was accurate at training time can quietly go wrong in production when the world changes. Borealis is about to change: ARC is introducing a new short-job queue and a faster parallel filesystem, so users will submit shorter jobs with much bigger inputs. JobCast never saw jobs like that. In this module you watch for exactly that kind of **data drift**.
 

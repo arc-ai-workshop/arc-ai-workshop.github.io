@@ -1,6 +1,6 @@
 # 🩺 Module 7: Debug and Tune
 
-> Day 3 afternoon · Slides: Day 3 deck, section 3 · Labs: about 85 minutes
+> Day 3 afternoon · Slides: Day3-3-Module-7-Debug-and-Performance · Labs: about 85 minutes
 
 The ARC AI Platform is live, which means tickets. In this module you work the support queue: a set of realistic failures across Kueue, serving, scheduling, networking and vLLM. Then you put Stella under load, measure it properly and tune it.
 

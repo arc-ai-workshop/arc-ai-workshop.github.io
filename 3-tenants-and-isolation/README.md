@@ -1,6 +1,6 @@
 # 🏢 Module 3: Tenants and Isolation
 
-> Day 2 morning · Slides: Day 2 deck, section 1 · Labs: about 135 minutes
+> Day 2 morning · Slides: Day2-1-Module-3-Multi-tenancy · Labs: about 135 minutes
 
 Three research groups are moving onto the ARC AI Platform today: Operations (`arc-ops`), Astronomy (`arc-astro`) and Climate (`arc-climate`). They must not see each other's work, they must not starve each other of GPUs, and ARC's platform team must stay in control. In this module you build that multi-tenant model.
 

@@ -1,6 +1,6 @@
 # 📚 Module 5: Model Serving
 
-> Day 3 morning · Slides: Day 3 deck, section 1 · Labs: about 120 minutes
+> Day 3 morning · Slides: Day3-1-Module-5-Serving · Labs: about 120 minutes
 
 Two tenants are ready to go live. ARC Operations wants JobCast behind an API the Slurm submit filter can call. Astronomy wants Stella, an LLM assistant, running on ARC's GPUs. In this module you take both to production-style serving on OpenShift AI 3.5.
 

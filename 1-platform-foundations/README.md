@@ -1,6 +1,6 @@
 # 🧱 Module 1: Platform Foundations
 
-> Day 1 morning · Slides: Day 1 deck, sections 1 and 2 · Labs: about 90 minutes
+> Day 1 morning · Slides: Day1-0-Welcome, then Day1-1-Module-1-Architecture · Labs: about 90 minutes
 
 ARC's leadership has signed off on the AI Platform. Your first job is to lay the foundation: install Red Hat OpenShift AI 3.5 on the cluster and understand how its pieces fit together before any researcher logs in.
 

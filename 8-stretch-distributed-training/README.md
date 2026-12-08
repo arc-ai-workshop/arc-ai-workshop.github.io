@@ -1,6 +1,6 @@
 # 🏋️ Module 8 (Stretch): Distributed Training
 
-> Take-home, or Day 3 if your group finishes early · Slides: Day 3 deck, stretch section · Lab: about 45 minutes
+> Take-home, or Day 3 if your group finishes early · Slides: Day3-4-Module-8-Stretch-Distributed-Training · Lab: about 45 minutes
 
 The Climate group trains emulators of physical models across several GPUs, and today they do it with Slurm on Borealis. They want to know whether the ARC AI Platform can do the same with Kubernetes-native tools, inside their fair-share GPU quota.
 

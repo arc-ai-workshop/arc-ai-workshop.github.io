@@ -1,6 +1,6 @@
 # 🐧 Module 9: Slurm on OpenShift with Slinky
 
-> End of Day 1, after the GPU labs · Slides: Slinky deck · Lab: about 45 minutes
+> End of Day 1, after the GPU labs · Slides: Day1-3-Module-9-Slinky · Lab: about 45 minutes
 
 Borealis users have years of Slurm batch scripts. Rewriting them all as Kubernetes jobs is not realistic. **Slinky**, a project from SchedMD (the company behind Slurm), runs Slurm itself inside Kubernetes, so the same `sbatch` scripts can run on the ARC AI Platform's nodes.
 

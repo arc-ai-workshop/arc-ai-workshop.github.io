@@ -1,6 +1,6 @@
 # 🪴 Module 4: Data Science Lifecycle
 
-> Day 2 afternoon · Slides: Day 2 deck, section 2 · Labs: about 135 minutes
+> Day 2 afternoon · Slides: Day2-2-Module-4-Lifecycle · Labs: about 135 minutes
 
 Borealis users regularly underestimate how long their jobs run. When a job hits its walltime limit, Slurm kills it and every core-hour it used is wasted. The ARC Operations team (`arc-ops`) wants **JobCast**: a model that reads a job's request at submission time and predicts whether it will overrun, so the scheduler can warn the user.
 
