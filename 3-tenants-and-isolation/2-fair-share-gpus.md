@@ -1,6 +1,6 @@
 # ⚖️ Fair-Share GPUs with Kueue
 
-ARC's cluster has 4 logical GPUs after time-slicing and three hungry tenants. Static quotas waste GPUs when a team is idle; no quotas lets one team take everything. In this lab you use the **Red Hat build of Kueue** to give each tenant a guaranteed share, let idle GPUs be borrowed, and take them back by preemption when the owner needs them.
+ARC's cluster has 16 logical GPUs after time-slicing (4 physical GPUs, 4 slices each) and three hungry tenants. Static quotas waste GPUs when a team is idle; no quotas lets one team take everything. In this lab you use the **Red Hat build of Kueue** to give each tenant a guaranteed share, let idle GPUs be borrowed, and take them back by preemption when the owner needs them.
 
 > ⏱️ About 60 minutes · Adapted from the Platform Foundation Bootcamp (Kueue setup, GPU pricing tiers, fair sharing and preemption) and the OpenShift AI Infrastructure Workshop, updated for OpenShift AI 3.5
 
@@ -115,7 +115,7 @@ spec:
   tolerations:
     - key: arc.ai/gpu
       operator: Exists
-      effect: NoSchedule
+      effect: PreferNoSchedule
 ---
 apiVersion: kueue.x-k8s.io/v1beta2
 kind: ResourceFlavor
@@ -208,7 +208,7 @@ EOF
     done
     ```
 
-?> Three batch queues with 1 GPU each plus 2 interactive GPUs is 5, one more than the 4 logical GPUs on a single time-sliced node. Kueue admits against quota, not physical capacity, so the cohort can over-commit. That is deliberate here: it lets you see a borrowed GPU being reclaimed. In production, keep nominal quotas within real capacity.
+?> Three batch queues with 1 GPU each plus 2 interactive GPUs is only 5 of the 16 logical GPUs. Kueue admits against quota, not physical capacity: the small quotas are deliberate here, so a few test jobs are enough to see borrowing and reclaim. In production, size nominal quotas to the real capacity.
 
 ?> This workshop uses the Kueue `v1beta2` API, the current version in the Red Hat build of Kueue. `v1beta1` is deprecated. If you adapt older examples, note that the cluster queue's `cohort` field is now `cohortName`.
 
@@ -341,7 +341,7 @@ You play two tenants competing for GPUs with simple batch jobs.
     chmod +x /tmp/gpu-job.sh
     ```
 
-2. **Climate goes first** and submits two jobs. Climate owns 1 GPU; the second job borrows Astronomy's idle GPU:
+2. **Climate goes first** and submits two jobs. Climate owns 1 GPU; the second job borrows an idle GPU from the cohort (Astronomy and Ops are not using theirs):
 
     ```bash
     /tmp/gpu-job.sh climate climate-train
@@ -352,14 +352,17 @@ You play two tenants competing for GPUs with simple batch jobs.
 
     Both workloads are `Admitted`. The cluster queue shows borrowing.
 
-3. **Astronomy now needs its GPU** and submits one job:
+3. **Astronomy and Ops now need their GPUs** and submit one job each. The cohort has 3 GPUs in total (1 per tenant), and Climate holds 2 of them:
 
     ```bash
     /tmp/gpu-job.sh astro astro-reduce
-    oc get workloads -n arc-astro -w
+    /tmp/gpu-job.sh ops ops-retrain
+    oc get workloads -A | grep -E 'astro|ops'
     ```
 
-4. Kueue reclaims Astronomy's nominal share by evicting the Climate job that was borrowing it:
+    The first job fits in the GPU nobody had borrowed. The second needs the GPU Climate borrowed.
+
+4. Kueue reclaims the nominal share by evicting the Climate job that was borrowing it:
 
     ```bash
     oc get workloads -n arc-climate
@@ -375,6 +378,7 @@ You play two tenants competing for GPUs with simple batch jobs.
     ```bash
     oc delete jobs --all -n arc-climate
     oc delete jobs --all -n arc-astro
+    oc delete jobs --all -n arc-ops
     ```
 
 ## 🧪 Check your understanding

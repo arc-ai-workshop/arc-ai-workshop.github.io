@@ -6,12 +6,14 @@ Researchers should never write a toleration or a resource limit by hand. In this
 
 ## 🚧 Reserve GPU nodes for AI workloads
 
-1. Taint the GPU node so only pods that explicitly tolerate it can run there:
+1. Taint the GPU node so that pods without a matching toleration go to other nodes:
 
     ```bash
     export GPU_NODE=$(oc get nodes -l feature.node.kubernetes.io/pci-10de.present=true -o jsonpath='{.items[0].metadata.name}')
-    oc adm taint node $GPU_NODE arc.ai/gpu=true:NoSchedule --overwrite
+    oc adm taint node $GPU_NODE arc.ai/gpu=true:PreferNoSchedule --overwrite
     ```
+
+    ?> Why `PreferNoSchedule` and not `NoSchedule`? In this workshop the GPU node is also the cluster's only control-plane node, and OpenShift's own control-plane pods (OAuth, the software catalog) must keep running there. `PreferNoSchedule` keeps ordinary pods away while there is room elsewhere, without blocking the platform. On a cluster with dedicated GPU workers, ARC would use `NoSchedule`.
 
 2. The NVIDIA daemonsets must still run on the node. Add a matching toleration to the `ClusterPolicy`:
 
@@ -21,20 +23,20 @@ Researchers should never write a toleration or a resource limit by hand. In this
       "spec": {
         "daemonsets": {
           "tolerations": [
-            {"key": "arc.ai/gpu", "operator": "Exists", "effect": "NoSchedule"}
+            {"key": "arc.ai/gpu", "operator": "Exists", "effect": "PreferNoSchedule"}
           ]
         }
       }
     }'
     ```
 
-3. Watch the GPU stack reconcile. Every pod should return to `Running` on the tainted node:
+3. Watch the GPU stack reconcile. The operator restarts the driver and cordons the node for a few minutes while it does (the console may briefly log you out, because the node also runs the control plane). Every pod should return to `Running` on the tainted node:
 
     ```bash
     oc get pods -n nvidia-gpu-operator -o wide
     ```
 
-!> Patch the `ClusterPolicy` straight after tainting. If NVIDIA pods restart before they have the toleration, they stay `Pending` and the GPU disappears from the node's capacity.
+!> Patch the `ClusterPolicy` straight after tainting. With a `NoSchedule` taint, NVIDIA pods that restart before they have the toleration stay `Pending` and the GPU disappears from the node's capacity.
 
 4. Prove the taint works. This plain pod has no toleration and lands on a non-GPU node:
 
@@ -93,7 +95,7 @@ A hardware profile bundles resource identifiers (CPU, memory, GPU) with default,
           tolerations:
             - key: arc.ai/gpu
               operator: Exists
-              effect: NoSchedule
+              effect: PreferNoSchedule
     EOF
     ```
 
