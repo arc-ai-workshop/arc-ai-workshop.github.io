@@ -1,6 +1,6 @@
 # ⚖️ Fair-Share GPUs with Kueue
 
-ARC's cluster has 16 logical GPUs after time-slicing (4 physical GPUs, 4 slices each) and three hungry tenants. Static quotas waste GPUs when a team is idle; no quotas lets one team take everything. In this lab you use the **Red Hat build of Kueue** to give each tenant a guaranteed share, let idle GPUs be borrowed, and take them back by preemption when the owner needs them.
+ARC's cluster has 4 logical GPUs after time-slicing and three hungry tenants. Static quotas waste GPUs when a team is idle; no quotas lets one team take everything. In this lab you use the **Red Hat build of Kueue** to give each tenant a guaranteed share, let idle GPUs be borrowed, and take them back by preemption when the owner needs them.
 
 > ⏱️ About 60 minutes · Adapted from the Platform Foundation Bootcamp (Kueue setup, GPU pricing tiers, fair sharing and preemption) and the OpenShift AI Infrastructure Workshop, updated for OpenShift AI 3.5
 
@@ -208,7 +208,7 @@ EOF
     done
     ```
 
-?> Three batch queues with 1 GPU each plus 2 interactive GPUs is only 5 of the 16 logical GPUs. Kueue admits against quota, not physical capacity: the small quotas are deliberate here, so a few test jobs are enough to see borrowing and reclaim. In production, size nominal quotas to the real capacity.
+?> Three batch queues with 1 GPU each plus 2 interactive GPUs is 5, one more than the 4 logical GPUs on a single time-sliced node. Kueue admits against quota, not physical capacity, so the cohort can over-commit. That is deliberate here: it lets you see a borrowed GPU being reclaimed. In production, keep nominal quotas within real capacity.
 
 ?> This workshop uses the Kueue `v1beta2` API, the current version in the Red Hat build of Kueue. `v1beta1` is deprecated. If you adapt older examples, note that the cluster queue's `cohort` field is now `cohortName`.
 

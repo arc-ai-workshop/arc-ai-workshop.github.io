@@ -173,7 +173,7 @@ kill %1
 
 A single vLLM instance is limited by one GPU. **llm-d** (distributed inference, GA in 3.5) runs several vLLM replicas behind an inference-aware router that routes by queue depth, active requests and **prefix cache hits**. You deploy it with an `LLMInferenceService`.
 
-!> Only do this if your cluster has **at least two physical GPUs** with enough free memory. Two replicas on one time-sliced GPU will run out of GPU memory. llm-d also needs a Gateway and its tokenizer runs on an amd64 node.
+!> Two copies of the 8B model only just fit on one L4 (23 GB). The manifest caps each replica at 47% of GPU memory and a 4096-token context, and you start the second replica only once the first is running: if both start together, each counts the other's weights against its own budget and vLLM fails with `No available memory for the cache blocks`. llm-d also needs a Gateway and its tokenizer runs on an amd64 node.
 
 ?> The `LLMInferenceService` pods do not carry a Kueue queue label, so they bypass ARC's GPU quotas. This example runs two independent single-GPU replicas as plain Deployments. Only multi-node llm-d (one model split across nodes) needs the LeaderWorkerSet operator.
 
@@ -200,14 +200,23 @@ A single vLLM instance is limited by one GPU. **llm-d** (distributed inference, 
       | oc create -f -
     ```
 
-3. Deploy Stella with two replicas and prefix-cache-aware routing. The full manifest, including the router scheduler configuration, is in `assets/stella-llm-d.yaml` in this repository. Apply it:
+3. Deploy Stella with prefix-cache-aware routing, starting with one replica. The full manifest, including the router scheduler configuration, is in `assets/stella-llm-d.yaml` in this repository. Apply it and wait until it is ready (about 10 minutes):
 
     ```bash
     oc apply -n arc-astro -f assets/stella-llm-d.yaml
     oc get llminferenceservice -n arc-astro -w
     ```
 
-4. When it is ready (about 10 minutes), call it through its URL. If the first call returns nothing, the router is still warming up: wait a few seconds and run it again:
+4. Add the second replica and wait until both pods are `2/2`:
+
+    ```bash
+    oc patch llminferenceservice stella-llm-d -n arc-astro --type merge -p '{"spec":{"replicas":2}}'
+    oc get pods -n arc-astro -l app.kubernetes.io/component=llminferenceservice-workload -w
+    ```
+
+    On a single GPU, both replicas share it: each gets about 5,500 tokens of KV cache, and time-slicing splits the GPU's compute between them. This does not make Stella faster; it lets you see the router spread requests over replicas. On a cluster with more GPUs the same manifest puts each replica on its own GPU.
+
+5. Call it through its URL. If the first call returns nothing, the router is still warming up: wait a few seconds and run it again:
 
     ```bash
     LLMD_URL=$(oc get llminferenceservice stella-llm-d -n arc-astro -o jsonpath='{.status.url}')
@@ -215,7 +224,7 @@ A single vLLM instance is limited by one GPU. **llm-d** (distributed inference, 
       -d '{"model": "stella-llm-d", "prompt": "The Andromeda galaxy is", "max_tokens": 40}' | jq -r '.choices[0].text'
     ```
 
-5. Clean up and bring back the single-replica Stella, which the afternoon labs use. If you want the optional llm-d comparison in Lab 7.2, you redeploy llm-d there after the baseline benchmark:
+6. Clean up and bring back the single-replica Stella, which the afternoon labs use. If you want the optional llm-d comparison in Lab 7.2, you redeploy llm-d there after the baseline benchmark:
 
     ```bash
     oc delete llminferenceservice stella-llm-d -n arc-astro

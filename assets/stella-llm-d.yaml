@@ -1,5 +1,6 @@
 # Stella served with llm-d distributed inference (Lab 5.2, optional).
-# Adapted from the OpenShift AI Infrastructure Workshop, Module 3. Needs two physical GPUs.
+# Adapted from the OpenShift AI Infrastructure Workshop, Module 3.
+# Sized so two replicas fit on one L4 (23 GB): start with 1 replica, scale to 2 once it is ready.
 apiVersion: serving.kserve.io/v1alpha1
 kind: LLMInferenceService
 metadata:
@@ -12,7 +13,7 @@ metadata:
     prometheus.io/path: /metrics
     prometheus.io/port: "8000"
 spec:
-  replicas: 2
+  replicas: 1
   model:
     uri: oci://registry.redhat.io/rhelai1/modelcar-llama-3-1-8b-instruct-fp8-dynamic:1.5
     name: stella-llm-d
@@ -83,7 +84,7 @@ spec:
       - name: main
         env:
           - name: VLLM_ADDITIONAL_ARGS
-            value: "--disable-uvicorn-access-log --max-model-len=8192"
+            value: "--disable-uvicorn-access-log --max-model-len=4096 --gpu-memory-utilization=0.47"
         resources:
           limits:
             cpu: '4'

@@ -12,6 +12,8 @@ As cluster-admin, from a terminal that has this repository's `assets` folder (or
 bash assets/drills/break-all.sh
 ```
 
+The script also stops Stella, so the drills have the GPU to themselves. The cleanup script at the end starts it again.
+
 ?> For drill 2, check the name of the serving runtime the dashboard created for JobCast with `oc get servingruntimes -n arc-ops`. If it is not `jobcast`, edit `runtime:` in `drill-2-jobcast-canary.yaml` before running the script.
 
 ## 🎫 Ticket 1: "Stella XL never starts"
@@ -35,7 +37,7 @@ oc describe workload -n arc-astro <workload for stella-xl>
 
 Kueue keeps the workload **pending** because it asks for 4 GPUs and the `arc-interactive` ClusterQueue only has a nominal quota of 2 and cannot borrow. The workload condition says it couldn't assign flavors because of insufficient quota for `nvidia.com/gpu`. Nothing is wrong with the model; it can never fit.
 
-Fix: request what the queue can give (an 8B FP8 model fits on one GPU), or move the workload to a queue with more capacity. Stella already runs on one GPU, and Ticket 5 needs the other interactive GPU, so for this drill delete it:
+Fix: request what the queue can give (an 8B FP8 model fits on one GPU), or move the workload to a queue with more capacity. For this drill, just delete it:
 
 ```bash
 oc delete inferenceservice stella-xl -n arc-astro
@@ -185,7 +187,7 @@ oc logs -n arc-astro -l serving.kserve.io/inferenceservice=stella-long -c kserve
 
 vLLM refuses to start: with `--gpu-memory-utilization=0.50` there is not enough GPU memory left after the weights for a KV cache that can hold even one 131,072-token sequence. The log states the KV cache it needs (16 GiB) and the amount available (about 1.2 GiB), estimates the longest context that fits (about 9,900 tokens), and suggests lowering `max_model_len` or raising `gpu_memory_utilization`.
 
-On a time-sliced GPU shared with the running Stella, raising memory is not an option. Choose a context length the memory can hold:
+On a time-sliced GPU that Stella normally shares, raising memory is not an option. Choose a context length the memory can hold:
 
 ```bash
 oc patch inferenceservice stella-long -n arc-astro --type json -p \
