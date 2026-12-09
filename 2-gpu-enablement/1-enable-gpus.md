@@ -229,7 +229,10 @@ The DCGM exporter already publishes GPU metrics to cluster monitoring. Add NVIDI
     ```bash
     curl -LfO https://github.com/NVIDIA/dcgm-exporter/raw/main/grafana/dcgm-exporter-dashboard.json
     oc create configmap nvidia-dcgm-exporter-dashboard -n openshift-config-managed --from-file=dcgm-exporter-dashboard.json
+    # This shows the dashboards for administrators
     oc label configmap nvidia-dcgm-exporter-dashboard -n openshift-config-managed "console.openshift.io/dashboard=true"
+    # This shows the dashboards for users
+    oc label configmap nvidia-dcgm-exporter-dashboard -n openshift-config-managed "console.openshift.io/odc-dashboard=true"
     ```
 
 2. In the console, go to **Observe** → **Dashboards** and open **NVIDIA DCGM Exporter Dashboard**.
