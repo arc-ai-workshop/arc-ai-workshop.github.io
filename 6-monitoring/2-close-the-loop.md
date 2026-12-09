@@ -126,10 +126,11 @@ The deployment serves exactly the folder it points at, so rolling out v3 means p
 
     ```bash
     oc get inferenceservice jobcast -n arc-ops -o jsonpath='{.spec.predictor.model.storage.path}{"\n"}'
-    oc logs -n arc-ops deployment/jobcast-predictor -c storage-initializer | grep 'Downloaded object'
+    NEW_POD=$(oc get pods -n arc-ops -l serving.kserve.io/inferenceservice=jobcast --sort-by=.metadata.creationTimestamp -o name | tail -1)
+    oc logs -n arc-ops $NEW_POD -c storage-initializer | grep 'Downloaded object'
     ```
 
-    Expected: `jobcast/3` and `Downloaded object jobcast/3/model.onnx`.
+    Expected: `jobcast/3` and `Downloaded object jobcast/3/model.onnx`. The command reads the newest pod, because the v2 pod can take a minute to terminate after the rollout.
 
 ?> The registry's **Deployments** view still lists the `jobcast` deployment under version 2: the registry records that link when you deploy from it, and it does not follow later changes to the deployment. The version 3 entry, with its `pipeline_run` and `reason` properties, records what you rolled out and why.
 
@@ -172,16 +173,20 @@ The alert keeps firing as long as TrustyAI compares live traffic with the **old*
       -H 'Content-Type: application/json' -d @training_data_v3.json
     ```
 
-3. Replace the scheduled MeanShift metric: list the current request, delete it, and schedule a new one against `TRAINING_V3`:
+3. Replace the scheduled MeanShift metric: list the current request, delete it, restart TrustyAI, and schedule a new one against `TRAINING_V3`:
 
     ```bash
     curl -sk -H "Authorization: Bearer ${TOKEN}" $TRUSTY/metrics/drift/meanshift/requests | jq '.requests[] | {id, ref: .request.referenceTag}'
     OLD_ID=<id from the output>
     curl -sk -H "Authorization: Bearer ${TOKEN}" -X DELETE $TRUSTY/metrics/drift/meanshift/request \
       -H 'Content-Type: application/json' -d "{\"requestId\": \"${OLD_ID}\"}"
+    oc rollout restart deployment/trustyai-service -n arc-ops
+    oc rollout status deployment/trustyai-service -n arc-ops
     curl -sk -H "Authorization: Bearer ${TOKEN}" -X POST $TRUSTY/metrics/drift/meanshift/request \
       -H 'Content-Type: application/json' -d '{"modelId": "jobcast", "referenceTag": "TRAINING_V3", "batchSize": 3000}'
     ```
+
+    ?> Why the restart? Deleting a request stops the calculation, but TrustyAI keeps exporting the last value of the old metric, which is still 0 for the drifted features. The alert would never clear. The restart drops the stale metric; the stored data stays on the PVC. After a restart TrustyAI only calculates again once new inference data arrives, which the next step sends.
 
 4. Send a stream of "new normal" traffic from the notebook:
 

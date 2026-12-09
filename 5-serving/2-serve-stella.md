@@ -207,7 +207,7 @@ A single vLLM instance is limited by one GPU. **llm-d** (distributed inference, 
     oc get llminferenceservice -n arc-astro -w
     ```
 
-4. When it is ready (about 10 minutes), call it through its URL:
+4. When it is ready (about 10 minutes), call it through its URL. If the first call returns nothing, the router is still warming up: wait a few seconds and run it again:
 
     ```bash
     LLMD_URL=$(oc get llminferenceservice stella-llm-d -n arc-astro -o jsonpath='{.status.url}')

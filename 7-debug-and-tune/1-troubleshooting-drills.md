@@ -80,9 +80,9 @@ Lesson: "will not load" is usually storage: a wrong path, a missing version fold
 
 </details>
 
-## 🎫 Ticket 3: "Climate's GPU render job is stuck"
+## 🎫 Ticket 3: "Climate's GPU job is invisible to Kueue"
 
-> *From climate-user:* My `climate-render` job has been Pending for 20 minutes. There are free GPUs, I checked the Infrastructure page.
+> *From the ARC operations lead:* Climate's `climate-render` job is running on a GPU, but `oc get workloads -n arc-climate` shows nothing and the Infrastructure page says Climate uses no GPU quota. Is it escaping our fair-share rules?
 
 <details>
 <summary>Hint</summary>
@@ -91,7 +91,8 @@ Is Kueue managing this job at all? Compare it with the jobs you submitted in Lab
 
 ```bash
 oc get workloads -n arc-climate
-oc describe pod -n arc-climate -l job-name=climate-render | tail -10
+oc get job climate-render -n arc-climate -o jsonpath='{.metadata.labels}{"\n"}'
+oc get pods -n arc-climate -l job-name=climate-render -o wide
 ```
 
 </details>
@@ -99,7 +100,7 @@ oc describe pod -n arc-climate -l job-name=climate-render | tail -10
 <details>
 <summary>Solution</summary>
 
-The job has no `kueue.x-k8s.io/queue-name` label, so Kueue ignores it and it goes straight to the scheduler. The scheduler cannot place it because the only GPU node carries the `arc.ai/gpu` taint and the job has no toleration. The pod event says `untolerated taint {arc.ai/gpu: true}`.
+The job has no `kueue.x-k8s.io/queue-name` label, so Kueue ignores it and it goes straight to the scheduler. The scheduler puts it on the GPU node, the only node with free GPUs: the `arc.ai/gpu` taint is `PreferNoSchedule`, so it steers pods away but does not block them. The job holds a GPU that no queue counts, and Kueue can never preempt it to give a borrowed GPU back.
 
 The right fix is not to add a toleration by hand. Send the job through Kueue, whose `gpu-shared` flavor adds the toleration and counts the GPU against Climate's quota:
 
