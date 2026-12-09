@@ -124,7 +124,7 @@ data:
         opt = torch.optim.SGD(model.parameters(), lr=0.01)
         loss_fn = nn.CrossEntropyLoss()
 
-        for epoch in range(3):
+        for epoch in range(30):  # about 3 minutes, long enough to watch preemption
             sampler.set_epoch(epoch)
             for x, y in loader:
                 x, y = x.to(device), y.to(device)
@@ -164,6 +164,9 @@ Two nodes with one GPU each. Climate's queue owns 1 GPU and may borrow 1, so thi
       trainer:
         command: ["torchrun", "/workspace/train.py"]
         numNodes: 2
+        env:
+          - name: DIST_BACKEND
+            value: gloo
         resourcesPerNode:
           requests: {cpu: "2", memory: 8Gi, nvidia.com/gpu: 1}
           limits:   {cpu: "2", memory: 8Gi, nvidia.com/gpu: 1}
@@ -177,9 +180,6 @@ Two nodes with one GPU each. Climate's queue owns 1 GPU and may borrow 1, so thi
                   name: train-ddp
             containers:
               - name: node
-                env:
-                  - name: DIST_BACKEND
-                    value: gloo
                 volumeMounts:
                   - name: script
                     mountPath: /workspace
@@ -195,35 +195,52 @@ Two nodes with one GPU each. Climate's queue owns 1 GPU and may borrow 1, so thi
     ```bash
     oc get workloads -n arc-climate
     oc get trainjob climate-ddp -n arc-climate
-    oc get pods -n arc-climate -l trainer.kubeflow.org/trainjob-name=climate-ddp -o wide
+    oc get pods -n arc-climate -l jobset.sigs.k8s.io/jobset-name=climate-ddp -o wide
     ```
 
 3. Follow rank 0's log. You should see `world_size 2`:
 
     ```bash
-    oc logs -n arc-climate -f $(oc get pods -n arc-climate -l trainer.kubeflow.org/trainjob-name=climate-ddp -o name | head -1)
+    oc logs -n arc-climate -f $(oc get pods -n arc-climate -l jobset.sigs.k8s.io/jobset-name=climate-ddp,batch.kubernetes.io/job-completion-index=0 -o name)
     ```
 
-4. While it runs, submit an Astronomy batch job with `/tmp/gpu-job.sh astro astro-reduce` from Lab 3.2. Because Climate is borrowing, Kueue preempts the **whole** TrainJob, not just one node, and requeues it. Watch it come back when the GPU frees up.
+4. While it runs, Astronomy and Operations both claim their batch GPU with the job script from Lab 3.2. The cohort has 3 batch GPUs and Climate holds 2, so the second job needs the GPU Climate borrowed:
+
+    ```bash
+    /tmp/gpu-job.sh astro astro-reduce
+    /tmp/gpu-job.sh ops ops-retrain
+    oc get workloads -n arc-climate -w
+    ```
+
+    Kueue preempts the **whole** TrainJob, not just one node, and requeues it. Delete the two jobs (step 5) and watch it come back.
 
 5. Clean up:
 
     ```bash
-    oc delete trainjob climate-ddp -n arc-climate
     oc delete jobs --all -n arc-astro
+    oc delete jobs --all -n arc-ops
+    oc delete trainjob climate-ddp -n arc-climate
     ```
 
 ## ☀️ Run distributed work on Ray
 
 1. As `climate-user`, create a workbench in **ARC Climate research**: image *Jupyter | Data Science | CPU*, hardware profile *ARC CPU (standard)*.
 
-2. In a notebook, create a small Ray cluster with one GPU worker in Climate's `batch` queue. The CodeFlare SDK talks to the KubeRay operator:
+2. In a new notebook, install the Ray client that matches the Ray version the CodeFlare SDK deploys, then restart the kernel (**Kernel** → **Restart Kernel**). The workbench image ships a slightly newer Ray without the client extra, and Ray refuses to connect across versions:
+
+    ```python
+    from codeflare_sdk.common.utils.constants import RAY_VERSION
+    %pip install -q "ray[client]=={RAY_VERSION}"
+    ```
+
+3. Create a small Ray cluster with one GPU worker in Climate's `batch` queue. The CodeFlare SDK talks to the KubeRay operator:
 
     ```python
     from codeflare_sdk import Cluster, ClusterConfiguration, TokenAuthentication
 
-    # Paste your token and API server from `oc whoami -t` and `oc whoami --show-server`
-    auth = TokenAuthentication(token="<TOKEN>", server="<API_SERVER>", skip_tls=False)
+    # Paste your token and API server from `oc whoami -t` and `oc whoami --show-server`.
+    # skip_tls=True because the workshop cluster's API certificate is self-signed.
+    auth = TokenAuthentication(token="<TOKEN>", server="<API_SERVER>", skip_tls=True)
     auth.login()
 
     cluster = Cluster(ClusterConfiguration(
@@ -236,13 +253,17 @@ Two nodes with one GPU each. Climate's queue owns 1 GPU and may borrow 1, so thi
         local_queue="batch",
     ))
     cluster.apply()
-    cluster.wait_ready()
+    # The dashboard check needs to read the cluster's HTTPRoute in redhat-ods-applications,
+    # which researchers cannot do, so it would wait forever. The cluster itself is checked.
+    cluster.wait_ready(dashboard_check=False)
     cluster.details()
     ```
 
+    ?> In production, give the SDK the cluster's CA instead of skipping TLS verification: `TokenAuthentication(..., skip_tls=False, ca_cert_path="<path to the API server CA bundle>")`.
+
 !> OpenShift AI 3.5 deprecated the older CodeFlare SDK parameters (`head_cpus`, `min_cpus`, `max_memory`, `num_gpus` and similar) in favour of the request and limit parameters used here. Notebooks written for 2.x need updating.
 
-3. Run a GPU task on the cluster from the notebook:
+4. Run a GPU task on the cluster from the notebook:
 
     ```python
     import ray
@@ -257,14 +278,16 @@ Two nodes with one GPU each. Climate's queue owns 1 GPU and may borrow 1, so thi
     print(ray.get(where_am_i.remote()))
     ```
 
-4. Open the Ray dashboard link from `cluster.details()` to see the task.
+5. Open the Ray dashboard to see the task. It is served through the OpenShift AI dashboard's address: take the dashboard URL from your browser and add `/ray/arc-climate/climate-ray/`, for example `https://rh-ai.apps.<cluster domain>/ray/arc-climate/climate-ray/`.
 
-5. Tear the cluster down so Climate's GPU goes back to the cohort:
+6. Tear the cluster down so Climate's GPU goes back to the cohort:
 
     ```python
     ray.shutdown()
     cluster.down()
     ```
+
+?> Recreating `climate-ray` later and `ray.init` times out? The SDK keeps the client certificates from the old cluster, and they do not match the new one. Delete them and run the cluster cell again: `!rm -rf ~/.local/share/codeflare/tls/climate-ray-arc-climate`.
 
 ## 🧪 Check your understanding
 
