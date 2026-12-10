@@ -18,7 +18,17 @@ Your cluster may already have an identity provider. You add a separate htpasswd 
     oc create secret generic arc-htpasswd --from-file=htpasswd=/tmp/arc.htpasswd -n openshift-config
     ```
 
-?> No `htpasswd` in your terminal? Run `dnf install -y httpd-tools` in a UBI container, or ask your instructor for the pre-built secret.
+?> No `htpasswd` in your terminal? Run `dnf install -y httpd-tools` in a UBI container, or use the pre-built secret.
+   ```
+   apiVersion: v1
+   data:
+     htpasswd: YXJjLWFkbWluOiQyeSQwNSRjZVoxenhZMkFBOWpsVENyRFRoN1NPQW9hb2RVTUVmR2QycUgvR2cwZnU5RmhGUUVldjhmNgpvcHMtdXNlcjokMnkkMDUkTGNGZXJwSzMwandhS25jLmJaam1HZXl4cFI1Q0pISFBsSExSWUIxaWU5UUpEQTNtRTlVclMKYXN0cm8tdXNlcjokMnkkMDUkWmRlZnFGN1ZGRFI1cGozM3ExOHRVdWR3MFh0eFBZWVpGbjlPbzhKT2phUDZOblViaVQ4Rm0KYXN0cm8taW50ZXJuOiQyeSQwNSQ2cmk3ek54Y1h3VDNWa3pPRlB6dWUuajVMTldnd0dPWWxUZUk0S0RuREZjVXpoRWIxemxQSwpjbGltYXRlLXVzZXI6JDJ5JDA1JDBtNDZIeWFCdzhpdGUubVl5RHE5SU9yV3BvY0c4VnNVOFh4SHY0WFcxVVlTai95eDlTRjUuCg==
+   kind: Secret
+   metadata:
+     creationTimestamp: null
+     name: arc-htpasswd
+     namespace: openshift-config
+   ```
 
 2. Add the provider to the cluster OAuth configuration:
 
