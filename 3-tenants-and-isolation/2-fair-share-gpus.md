@@ -74,7 +74,7 @@ Workbenches are not suspendable, so OpenShift AI requires them to use a queue ba
     oc patch kueues.kueue.openshift.io cluster --type merge -p '{"spec":{"config":{"integrations":{"frameworks":["BatchJob","Pod","RayJob","RayCluster","JobSet","PyTorchJob","TrainJob"]}}}}'
     ```
 
-?> The exact list of framework names supported depends on the Kueue operator version. `oc explain kueue.spec.config.integrations.frameworks` shows the allowed values on your cluster.
+?> The exact list of framework names supported depends on the Kueue operator version. `oc explain kueues.kueue.openshift.io.spec.config.integrations.frameworks` shows the allowed values on your cluster.
 
 5. Turn on Kueue features in the OpenShift AI dashboard:
 
