@@ -228,6 +228,13 @@ A pipeline server (a `DataSciencePipelinesApplication`, DSPA) runs per project a
 <summary>Answer to the second question</summary>
 
 Request a GPU on the training task (`trained.set_accelerator_type("nvidia.com/gpu").set_accelerator_limit(1)`) and make sure the step's pod is admitted through the project's `batch` LocalQueue, for example by selecting the *ARC GPU (batch)* hardware profile where the dashboard offers it.
+```
+kubernetes.add_pod_label(
+    trained,
+    label_key="kueue.x-k8s.io/queue-name",
+    label_value="<your-batch-localqueue-name>",
+)
+```
 
 </details>
 
