@@ -83,6 +83,11 @@ The Day 2 pipeline has a `new_queue_share` parameter: the share of jobs in the t
     - **seed:** `43`
     - Keep the other parameters.
 
+> [!TIP]
+> If the pipeline fails because a module is not found, make sure to add it to the KFP pipeline python file on your workbench
+> It should look like something like this on the step that you need:
+> `@dsl.component(base_image=[...],packages_to_install=["list","of","modules"] `
+
 2. While it runs (about 5 minutes), carry on with Step 3. When it finishes, open the `train-model` node's **Metrics** and note `roc_auc` (about 0.81). The quality gate still applies: if v3 had scored below `min_auc`, nothing would have been published.
 
 3. Confirm v3 reached S3:
